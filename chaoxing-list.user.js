@@ -1,9 +1,9 @@
 // ==UserScript==
 // @name         学习通作业/考试/任务列表（优化版）
 // @namespace    https://github.com/Cooanyh
-// @version      2.2.1
+// @version      2.4.0
 // @author       甜檸Cirtron (lcandy2); Modified by Coren
-// @description  【优化版】支持作业、考试、课程任务列表快速查看。基于原版脚本修改：1. 新增支持在 https://i.chaoxing.com/ 空间页面显示；2. 优化考试与作业列表 UI；3. 新增"任务"/"课程任务"标签，汇总所有课程的待办任务；4. 新增待办即将过期任务提醒；5. 整合学习仪表盘，UI 极简优化，支持板块全屏查看；6. v2.0.0 UI 重构升级：全新设计风格、欢迎区域、状态胶囊；7. v2.1.0 修复进度卡片宽屏等宽布局（消除横向滚动条）、新增课程信息忽略功能（二次确认、多选、localStorage 持久化存储、已忽略面板及撤销）；8. v2.2.0 增强版课程进度悬浮窗：鼠标悬停显示学习活动（作业、考试、测验、互动），智能数据加载与缓存，移动端自适应设计；9. v2.2.1 新增课程进度查询防检测功能：添加请求延迟机制避免验证码，可开关课程进度查询功能
+// @description  【优化版】支持作业、考试与课程任务快速查看；提供统一设置、任务分类筛选、按课程忽略及任务引擎模块汇总。
 // @license      AGPL-3.0-or-later
 // @copyright    lcandy2 All Rights Reserved
 // @copyright    2025, Coren (Modified based on original work)
@@ -85,14 +85,14 @@
   // --- 课程进度查询开关管理 ---
   const PROGRESS_ENABLED_KEY = 'chaoxing_progress_enabled';
   const PROGRESS_DELAY_KEY = 'chaoxing_progress_delay';
-  
+
   const isProgressEnabled = () => {
     try {
       const stored = localStorage.getItem(PROGRESS_ENABLED_KEY);
       return stored === null ? true : stored === 'true';
     } catch { return true; }
   };
-  
+
   const setProgressEnabled = (enabled) => {
     try {
       localStorage.setItem(PROGRESS_ENABLED_KEY, String(enabled));
@@ -101,14 +101,14 @@
       console.error('[课程进度] 保存开关状态失败:', e);
     }
   };
-  
+
   const getProgressDelay = () => {
     try {
       const stored = localStorage.getItem(PROGRESS_DELAY_KEY);
       return stored ? parseInt(stored) : 500;
     } catch { return 500; }
   };
-  
+
   const setProgressDelay = (delay) => {
     try {
       localStorage.setItem(PROGRESS_DELAY_KEY, String(delay));
@@ -117,11 +117,98 @@
       console.error('[课程进度] 保存延迟设置失败:', e);
     }
   };
-  
+
   const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
   // --- 忽略管理 - 使用 localStorage 持久化 ---
   const IGNORE_STORAGE_KEY = 'chaoxing_ignored_items';
+  const SETTINGS_STORAGE_KEY = 'chaoxing_list_settings_v1';
+  const DASHBOARD_CACHE_STORAGE_KEY = 'chaoxing_list_dashboard_cache_v1';
+  const DASHBOARD_CACHE_TTL = 5 * 60 * 1000;
+  const COURSE_IGNORE_PREFIX = 'course__';
+  const DEFAULT_SETTINGS = Object.freeze({
+    ignoreEnabled: false,
+    showOtherTasks: false,
+    otherTaskTypes: [],
+    shortTermCacheEnabled: false,
+    dynamicIgnoreRules: { homework: false, exam: false, activities: false, progress: false },
+    settingsHintSeen: false
+  });
+  const CORE_TASK_TYPES = new Set(['作业', '视频/任务点', 'AI实践', '分组讨论', '分组任务', '测验', '随堂练习', '考试']);
+  const OTHER_TASK_TYPES = ['签到', '问卷', '抢答', '通知', '投票', '直播', '评分', '拍照', '笔记', '其他任务'];
+
+  const getSettings = () => {
+    try {
+      return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY) || '{}') };
+    } catch { return { ...DEFAULT_SETTINGS }; }
+  };
+  const saveSettings = (settings) => localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ ...DEFAULT_SETTINGS, ...settings }));
+  const getDashboardCache = () => {
+    try { return JSON.parse(localStorage.getItem(DASHBOARD_CACHE_STORAGE_KEY) || '{}'); }
+    catch { return {}; }
+  };
+  const cleanupDashboardCache = () => {
+    const cache = getDashboardCache();
+    const now = Date.now();
+    Object.keys(cache).forEach(key => {
+      if (!cache[key] || !cache[key].savedAt || now - cache[key].savedAt > DASHBOARD_CACHE_TTL) delete cache[key];
+    });
+    try { localStorage.setItem(DASHBOARD_CACHE_STORAGE_KEY, JSON.stringify(cache)); } catch { /* localStorage 不可用时直接跳过 */ }
+    return cache;
+  };
+  const saveDashboardCache = (key, data) => {
+    const cache = cleanupDashboardCache();
+    cache[key] = { savedAt: Date.now(), data };
+    try { localStorage.setItem(DASHBOARD_CACHE_STORAGE_KEY, JSON.stringify(cache)); } catch (error) { console.warn('[短时缓存] 写入失败', error); }
+  };
+  const isOtherTask = (item) => item && item.isActivity && !CORE_TASK_TYPES.has(item.type);
+  const isOtherTaskVisible = (item, settings) => !isOtherTask(item) || settings.showOtherTasks || (settings.otherTaskTypes || []).includes(item.type);
+  // 动态忽略只接受明确的完成/过期标记，避免状态缺失或未知内容被误选。
+  const isExplicitlyCompletedAiPractice = (item) => item?.type === 'AI实践'
+    && (item.finished === true || item.status === '已完成');
+  const isExplicitlyCompletedHomework = (item) => {
+    if (!item) return false;
+    if (item.type === 'AI实践') return isExplicitlyCompletedAiPractice(item);
+    return item.uncommitted === false || item.finished === true || item.status === '已完成';
+  };
+  const isExplicitlyClosedExam = (item) => item?.finished === true || item?.expired === true;
+  const isExplicitlyEndedActivity = (item) => item?.finished === true || item?.status === '已结束';
+  const isExplicitlyCompletedProgress = (item) => item?.isComplete === true || Number.parseInt(item?.completionRate, 10) >= 100;
+  const isDynamicallyIgnored = (item, sectionType, settings) => {
+        const rules = settings.dynamicIgnoreRules || {};
+        // 课程任务被补入待办/高优先级区后，仍沿用“课程任务”规则。
+        if (sectionType === 'todo' && item.isActivity) sectionType = 'activities';
+        switch (sectionType) {
+      case 'homework': return !!rules.homework && isExplicitlyCompletedHomework(item);
+      case 'exam': return !!rules.exam && isExplicitlyClosedExam(item);
+      case 'activities': return !!rules.activities && isExplicitlyEndedActivity(item);
+      case 'progress': return !!rules.progress && isExplicitlyCompletedProgress(item);
+      default: return false;
+    }
+  };
+  const getCourseIgnoreKey = (item) => `${COURSE_IGNORE_PREFIX}${item.courseId || ''}__${item.clazzId || item.classId || ''}`;
+  const isCourseIgnored = (item) => {
+    const courseId = item && item.courseId;
+    if (!courseId) return false;
+    return !!getIgnoredItems()[getCourseIgnoreKey(item)];
+  };
+  const ignoreCourse = (course) => {
+    const ignored = getIgnoredItems();
+    ignored[getCourseIgnoreKey(course)] = {
+      title: course.courseName || course.course || '未知课程',
+      course: course.courseName || course.course || '',
+      sectionType: 'course',
+      ignoredAt: Date.now(),
+      courseId: course.courseId,
+      clazzId: course.clazzId || course.classId
+    };
+    saveIgnoredItems(ignored);
+  };
+  const unignoreCourse = (course) => {
+    const ignored = getIgnoredItems();
+    delete ignored[getCourseIgnoreKey(course)];
+    saveIgnoredItems(ignored);
+  };
 
   const getIgnoredItems = () => {
     try {
@@ -143,7 +230,7 @@
 
   const isItemIgnored = (item, sectionType) => {
     const ignored = getIgnoredItems();
-    return !!ignored[getItemKey(item, sectionType)];
+    return isCourseIgnored(item) || !!ignored[getItemKey(item, sectionType)];
   };
 
   const ignoreItem = (item, sectionType) => {
@@ -264,10 +351,10 @@
         font-size: 14px !important;
         margin: 0 !important;
         line-height: normal !important;
-        font-weight: bold !important; 
+        font-weight: bold !important;
         white-space: nowrap !important;
       }
-      .leftnav h3, .left_nav h3, .funclistul h3, .user-info h3, 
+      .leftnav h3, .left_nav h3, .funclistul h3, .user-info h3,
       div[class*="menu"] h3, div[class*="nav"] h3, #space_left h3, .space-left h3 {
         font-size: 14px !important;
       }
@@ -565,7 +652,21 @@
     }
   };
 
-  // 获取单个课程的活动/任务列表 (使用 JSON API)
+  const normalizeTaskType = (item) => {
+    const typeMap = {
+      0: '签到', 2: '签到', 4: '抢答', 5: '分组讨论', 6: '投票',
+      14: '问卷', 17: '直播', 23: '随堂练习', 35: '分组任务', 42: '随堂练习',
+      43: '评分', 45: '拍照', 47: '作业', 64: '笔记'
+    };
+    const title = `${item.nameOne || item.name || item.title || ''}`;
+    if (/AI\s*实践|AI\s*评价/i.test(title)) return 'AI实践';
+    if (/分组/.test(title) && /讨论/.test(title)) return '分组讨论';
+    if (/考试/.test(title)) return '考试';
+    if (/测验|练习/.test(title)) return '测验';
+    return typeMap[item.activeType] || typeMap[item.type] || '其他任务';
+  };
+
+  // 获取单个课程的活动/任务列表。视频/任务点仅在课程进度中展示，避免重复出现。
   const fetchCourseActivities = async (course) => {
     try {
       // 使用正确的 JSON API 接口
@@ -598,13 +699,6 @@
       console.log(`[课程任务] ${course.courseName} 找到 ${activeList.length} 个任务`);
 
       const activities = activeList.map((item) => {
-        // 活动类型映射
-        const typeMap = {
-          0: '签到', 2: '签到', 4: '抢答', 5: '主题讨论', 6: '投票',
-          14: '问卷', 17: '直播', 23: '随堂练习', 35: '分组任务', 42: '随堂练习',
-          43: '评分', 45: '拍照', 47: '作业', 64: '笔记'
-        };
-
         // 状态判断：status=1 进行中，status=2 已结束
         const isOngoing = item.status === 1;
         const isEnded = item.status === 2;
@@ -612,7 +706,7 @@
         return {
           activeId: item.id || item.activeId || '',
           title: item.nameOne || item.name || item.title || '未知任务',
-          type: typeMap[item.activeType] || typeMap[item.type] || `类型${item.activeType || item.type}`,
+          type: normalizeTaskType(item),
           status: isOngoing ? '进行中' : (isEnded ? '已结束' : '未开始'),
           time: item.startTime ? new Date(item.startTime).toLocaleString() : '',
           endTime: item.endTime ? new Date(item.endTime).toLocaleString() : '',
@@ -622,7 +716,8 @@
           cpi: course.cpi,
           finished: isEnded,
           ongoing: isOngoing,
-          activeType: item.activeType || item.type
+          activeType: item.activeType || item.type,
+          isActivity: true
         };
       });
 
@@ -1849,7 +1944,6 @@
     return null;
   };
 
-  // --- 便当盒仪表盘组件 ---
   const _sfc_dashboard = /* @__PURE__ */ vue.defineComponent({
     __name: "dashboard",
     setup(__props) {
@@ -1920,7 +2014,7 @@
         todo: true,
         homework: false,
         exam: false,
-        activities: true
+        activities: false
       });
 
       const todoItems = vue.ref([]);
@@ -1932,6 +2026,11 @@
       // 课程进度数据
       const courseProgressItems = vue.ref([]);
       const loadingProgress = vue.ref(false);
+      const activitiesLoaded = vue.ref(false);
+      const activitiesFetched = vue.ref(false);
+      const activitiesFromCache = vue.ref(false);
+      const progressLoaded = vue.ref(false);
+      const progressFromCache = vue.ref(false);
       const progressLastUpdate = vue.ref(null);
 
       // 从页面 DOM 中提取 enc 参数
@@ -1939,7 +2038,7 @@
         console.log('[课程进度] 开始从DOM提取enc参数...');
         console.log('[课程进度] 页面URL:', window.location.href);
         console.log('[课程进度] 页面标题:', document.title);
-        
+
         // 先尝试从 courseSquareUrl 中提取 classId (注意是 classId 不是 clazzId)
         let foundFromSquareUrl = 0;
         courses.forEach(course => {
@@ -1948,7 +2047,7 @@
             if (classIdMatch) {
               const classId = classIdMatch[1];
               console.log('[课程进度] 课程', course.courseName, 'courseSquareUrl中的classId:', classId);
-              
+
               // 注意：courseSquareUrl 中的 classId 对应的是 channel.key (clazzId)
               // 如果匹配，我们可以尝试使用这个 classId
               if (String(course.clazzId) === classId) {
@@ -1957,7 +2056,7 @@
             }
           }
         });
-        
+
         // 查找课程卡片上的链接
         const selectors = [
           'a[href*="mycourse/studentcourse"]',
@@ -1969,31 +2068,31 @@
           '#courseList a',
           '.course-list a'
         ];
-        
+
         let foundEncCount = 0;
-        
+
         // 先打印页面中所有的链接，查找包含关键参数的
         console.log('[课程进度] 开始扫描页面所有链接...');
         const allLinks = document.querySelectorAll('a[href]');
         console.log('[课程进度] 页面共有', allLinks.length, '个链接');
-        
+
         let scannedCount = 0;
         allLinks.forEach(link => {
           const href = link.href;
           if (!href || scannedCount > 100) return; // 只扫描前100个链接
-          
+
           if (href.includes('clazzid') || href.includes('enc') || href.includes('mycourse')) {
             scannedCount++;
             console.log('[课程进度] 链接示例:', href.substring(0, 150));
-            
+
             // 从 URL 中提取 enc 参数
             const encMatch = href.match(/[?&]enc=([^&]+)/);
             const clazzIdMatch = href.match(/[?&]clazzid=(\d+)/);
-            
+
             if (encMatch && clazzIdMatch) {
               const enc = encMatch[1];
               const clazzId = clazzIdMatch[1];
-              
+
               // 查找对应的课程并更新 enc
               const course = courses.find(c => String(c.clazzId) === clazzId);
               if (course && !course.enc) {
@@ -2004,17 +2103,17 @@
             }
           }
         });
-        
+
         if (foundEncCount === 0) {
           console.log('[课程进度] 未从链接中找到enc，尝试从courseSquareUrl提取...');
-          
+
           // courseSquareUrl 格式: https://tsjy.chaoxing.com/plaza/app?courseId=xxx&personId=xxx&classId=xxx&userId=xxx
           // 这里只有 classId，没有 enc
           // enc 可能在其他地方
         }
-        
+
         console.log('[课程进度] 共找到', foundEncCount, '个课程的enc参数');
-        
+
         // 保存到 localStorage 供后续使用
         if (foundEncCount > 0) {
           const encMap = {};
@@ -2025,7 +2124,7 @@
           });
           localStorage.setItem('chaoxing_course_enc', JSON.stringify(encMap));
           console.log('[课程进度] enc参数已保存到localStorage');
-          
+
           // 异步获取 pEnc
           setTimeout(() => {
             fetchPEncForCourses(courses);
@@ -2038,16 +2137,16 @@
           }, 500);
         }
       };
-      
+
       // 获取课程的 pEnc 参数
       const fetchPEncForCourses = (courses) => {
         if (typeof GM_xmlhttpRequest === 'undefined') {
           console.log('[课程进度] GM_xmlhttpRequest 不可用，跳过获取pEnc');
           return;
         }
-        
+
         console.log('[课程进度] 开始获取课程的pEnc参数...');
-        
+
         // 从 stat2-ans.chaoxing.com/study-data/index 页面获取 pEnc
         // URL格式: https://stat2-ans.chaoxing.com/study-data/index?courseid=xxx&clazzid=xxx&cpi=xxx&ut=s&t=xxx&stuenc=xxx
         const promises = courses.slice(0, 25).map(course => {
@@ -2056,9 +2155,9 @@
             // stuenc 参数使用 enc（如果有的话），否则使用空字符串
             const stuenc = course.enc || '';
             const studyIndexUrl = `https://stat2-ans.chaoxing.com/study-data/index?courseid=${course.courseId}&clazzid=${course.clazzId}&cpi=${course.cpi}&ut=s&t=${Date.now()}&stuenc=${stuenc}`;
-            
+
             console.log('[课程进度] 获取pEnc, 课程:', course.courseName, 'URL:', studyIndexUrl);
-            
+
             GM_xmlhttpRequest({
               method: 'GET',
               url: studyIndexUrl,
@@ -2069,7 +2168,7 @@
               },
               onload: (response) => {
                 console.log('[课程进度] 获取pEnc响应, 课程:', course.courseName, '状态:', response.status, '长度:', response.responseText.length);
-                
+
                 // 从响应中提取 pEnc
                 // 尝试多种正则表达式格式
                 const patterns = [
@@ -2077,7 +2176,7 @@
                   /var\s+pEnc\s*=\s*["']([^"']+)["']/,   // var pEnc = 'xxx'
                   /pEnc\s*=\s*["']([^"']+)["']/,        // pEnc='xxx'
                 ];
-                
+
                 let pEnc = null;
                 for (const pattern of patterns) {
                   const match = response.responseText.match(pattern);
@@ -2087,10 +2186,10 @@
                     break;
                   }
                 }
-                
+
                 if (pEnc) {
                   course.pEnc = pEnc;
-                  
+
                   // 保存到 localStorage
                   try {
                     const pEncMap = JSON.parse(localStorage.getItem('chaoxing_course_pEnc') || '{}');
@@ -2106,12 +2205,12 @@
                     console.log('[课程进度] 响应前200字符:', response.responseText.substring(0, 200));
                   }
                 }
-                
+
                 // 同时尝试从响应中提取 enc（如果还没有的话）
                 if (!course.enc && encMatch) {
                   course.enc = encMatch[1];
                   console.log('[课程进度] 从页面找到enc:', course.courseName, 'enc:', course.enc);
-                  
+
                   try {
                     const encMap = JSON.parse(localStorage.getItem('chaoxing_course_enc') || '{}');
                     encMap[course.clazzId] = course.enc;
@@ -2120,7 +2219,7 @@
                     console.error('[课程进度] 保存enc失败:', e);
                   }
                 }
-                
+
                 resolve();
               },
               onerror: () => {
@@ -2130,7 +2229,7 @@
             });
           });
         });
-        
+
         Promise.all(promises).then(() => {
           console.log('[课程进度] pEnc获取完成');
         });
@@ -2159,7 +2258,7 @@
                       console.log('[课程进度] Channel cataid:', channel.cataid);
                       console.log('[课程进度] Channel content keys:', channel.content ? Object.keys(channel.content) : 'no content');
                       console.log('[课程进度] Channel content.enc:', channel.content ? channel.content.enc : 'no enc');
-                      
+
                       if (channel.cataid === '100000002' && channel.content && channel.content.course) {
                         const courseData = channel.content.course.data;
                         if (courseData && Array.isArray(courseData)) {
@@ -2168,7 +2267,7 @@
                             console.log('[课程进度] 课程 keys:', Object.keys(course));
                             console.log('[课程进度] 课程 enc:', course.enc || '无');
                             console.log('[课程进度] 课程 courseSquareUrl:', course.courseSquareUrl || '无');
-                            
+
                             courses.push({
                               courseId: course.id,
                               clazzId: channel.key,
@@ -2186,12 +2285,12 @@
                   }
 
                   console.log('[课程进度] 解析到课程:', courses.length, '个');
-                  
+
                   // 从页面 DOM 中提取 enc 参数
                   setTimeout(() => {
                     extractEncFromDOM(courses);
                   }, 100);
-                  
+
                   resolve(courses);
                 } catch (e) {
                   console.error('[课程进度] 解析课程列表失败:', e);
@@ -2219,7 +2318,7 @@
           courseWork: '--',
           interactiveQuiz: '--'
         };
-        
+
         try {
           // 提取章节测验
           const testNumMatch = html.match(/id="testNum"[^>]*>(\d+)</);
@@ -2227,46 +2326,46 @@
           if (testNumMatch && publishTestNumMatch) {
             result.chapterQuiz = `${testNumMatch[1]}/${publishTestNumMatch[1]}`;
           }
-          
+
           // 提取课程作业
           const workNumMatch = html.match(/id="workNum"[^>]*>(\d+)</);
           const publishWorkNumMatch = html.match(/id="publishWorkNum"[^>]*>(\d+)</);
           if (workNumMatch && publishWorkNumMatch) {
             result.courseWork = `${workNumMatch[1]}/${publishWorkNumMatch[1]}`;
           }
-          
+
           // 提取AI实践
           const aiEvaluateReachCountMatch = html.match(/id="aiEvaluateReachCount"[^>]*>(\d+)</);
           const publishLibraryNumMatch = html.match(/id="publishLibraryNum"[^>]*>(\d+)</);
           if (aiEvaluateReachCountMatch && publishLibraryNumMatch) {
             result.aiPractice = `${aiEvaluateReachCountMatch[1]}/${publishLibraryNumMatch[1]}`;
           }
-          
+
           // 提取互动测验
           const videoTestFinishMatch = html.match(/id="videoTestFinish"[^>]*>(\d+)</);
           const videoTestCountMatch = html.match(/id="videoTestCount"[^>]*>(\d+)</);
           if (videoTestFinishMatch && videoTestCountMatch) {
             result.interactiveQuiz = `${videoTestFinishMatch[1]}/${videoTestCountMatch[1]}`;
           }
-          
+
           // 提取分组任务
           const taskNumMatch = html.match(/id="taskNum"[^>]*>(\d+)</);
           const publishTaskNumMatch = html.match(/id="publishTaskNum"[^>]*>(\d+)</);
           if (taskNumMatch && publishTaskNumMatch) {
             result.groupTask = `${taskNumMatch[1]}/${publishTaskNumMatch[1]}`;
           }
-          
+
           // 提取在线考试 (没有特定ID，尝试从span中提取)
           const examMatch = html.match(/在线考试[\s\S]*?<span class="right-rate">(\d+)\/(\d+)<\/span>/);
           if (examMatch) {
             result.onlineExam = `${examMatch[1]}/${examMatch[2]}`;
           }
-          
+
           console.log('[API学习记录]', courseName, '从学习任务页面提取的数据:', result);
         } catch (e) {
           console.error('[API学习记录]', courseName, '提取学习任务数据失败:', e);
         }
-        
+
         return result;
       };
 
@@ -2285,7 +2384,7 @@
             console.error('[API学习记录] 读取localStorage失败:', e);
           }
         }
-        
+
         // 尝试从 localStorage 获取 pEnc 参数
         let pEnc = course.pEnc;
         if (!pEnc) {
@@ -2333,12 +2432,12 @@
             pEnc = course.enc || 'stuenc_' + course.clazzId;
           }
           console.log('[API学习记录]', course.courseName, '使用的 pEnc:', pEnc);
-          
+
           const baseParams = `clazzid=${course.clazzId}&courseid=${course.courseId}&cpi=${course.cpi}&ut=s&pEnc=${pEnc}`;
           const jobUrl = `https://stat2-ans.chaoxing.com/stat2/study-data/job?${baseParams}`;
           const pointUrl = 'https://stat2-ans.chaoxing.com/stat2/study-data/point';
           const studyDataIndexUrl = `https://stat2-ans.chaoxing.com/study-data/index?courseid=${course.courseId}&clazzid=${course.clazzId}&cpi=${course.cpi}&ut=s`;
-          
+
           console.log('[API学习记录]', course.courseName, 'job API URL:', jobUrl);
           console.log('[API学习记录]', course.courseName, 'baseParams:', baseParams);
           console.log('[API学习记录]', course.courseName, 'studyDataIndexUrl:', studyDataIndexUrl);
@@ -2377,9 +2476,9 @@
           const checkAllDone = () => {
             successCount++;
             if (successCount >= 5) {
-              console.log('[API学习记录]', course.courseName, 
-                '任务点:', `${completedTasks}/${totalTasks}`, 
-                '排名:', ranking, 
+              console.log('[API学习记录]', course.courseName,
+                '任务点:', `${completedTasks}/${totalTasks}`,
+                '排名:', ranking,
                 '积分:', courseScore,
                 '章节测验:', chapterQuiz,
                 'AI实践:', aiPractice,
@@ -2419,7 +2518,7 @@
             onload: (response) => {
               console.log('[API学习记录]', course.courseName, 'job API响应状态:', response.status);
               console.log('[API学习记录]', course.courseName, 'job API响应内容前200字符:', response.responseText.substring(0, 200));
-              
+
               try {
                 const data = JSON.parse(response.responseText);
                 if (data.status && data.data) {
@@ -2429,23 +2528,23 @@
                   totalTasks = jobData.publishJobNum || jobData.job || 0;
                   completedTasks = jobData.job || 0;
                   completionRate = jobData.jobPer ? `${jobData.jobPer}%` : '0%';
-                  
+
                   // AI实践
                   const aiEvaluateReachCount = jobData.aiEvaluateReachCount !== undefined ? jobData.aiEvaluateReachCount : '--';
                   const publishLibraryNum = jobData.publishLibraryNum !== undefined ? jobData.publishLibraryNum : '--';
-                  aiPractice = (aiEvaluateReachCount !== '--' && publishLibraryNum !== '--') 
-                    ? `${aiEvaluateReachCount}/${publishLibraryNum}` 
+                  aiPractice = (aiEvaluateReachCount !== '--' && publishLibraryNum !== '--')
+                    ? `${aiEvaluateReachCount}/${publishLibraryNum}`
                     : '--';
-                  
+
                   // 分组任务
                   const taskNum = jobData.taskNum !== undefined ? jobData.taskNum : '--';
                   const publishTaskNum = jobData.publishTaskNum !== undefined ? jobData.publishTaskNum : '--';
-                  groupTask = (taskNum !== '--' && publishTaskNum !== '--') 
-                    ? `${taskNum}/${publishTaskNum}` 
+                  groupTask = (taskNum !== '--' && publishTaskNum !== '--')
+                    ? `${taskNum}/${publishTaskNum}`
                     : '--';
-                  
-                  console.log('[API学习记录]', course.courseName, 
-                    '排名:', ranking, 
+
+                  console.log('[API学习记录]', course.courseName,
+                    '排名:', ranking,
                     '章节测验:', chapterQuiz,
                     'AI实践:', aiPractice,
                     '分组任务:', groupTask,
@@ -2456,7 +2555,7 @@
               } catch (e) {
                 console.error('[API学习记录]', course.courseName, 'job API解析失败:', e);
               }
-              
+
               checkAllDone();
             },
             onerror: () => {
@@ -2482,7 +2581,7 @@
             onload: (response) => {
               console.log('[API学习记录]', course.courseName, 'point API响应状态:', response.status);
               console.log('[API学习记录]', course.courseName, 'point API响应内容:', response.responseText);
-              
+
               try {
                 const data = JSON.parse(response.responseText);
                 console.log('[API学习记录]', course.courseName, 'point API响应数据:', data);
@@ -2495,7 +2594,7 @@
               } catch (e) {
                 console.error('[API学习记录]', course.courseName, 'point API解析失败:', e);
               }
-              
+
               checkAllDone();
             },
             onerror: () => {
@@ -2511,7 +2610,7 @@
           // AI实践API
           const aiEvaluateUrl = `https://stat2-ans.chaoxing.com/stat2/study-data/ai-evaluate-stat?${baseParams}`;
           console.log('[API学习记录]', course.courseName, '请求AI实践API:', aiEvaluateUrl);
-          
+
           GM_xmlhttpRequest({
             method: 'GET',
             url: aiEvaluateUrl,
@@ -2522,15 +2621,15 @@
             },
             onload: (response) => {
               console.log('[API学习记录]', course.courseName, 'AI实践API响应状态:', response.status);
-              
+
               try {
                 const data = JSON.parse(response.responseText);
                 if (data.status && data.data) {
                   const aiData = data.data;
                   const aiEvaluateReachCount = aiData.aiEvaluateReachCount !== undefined ? aiData.aiEvaluateReachCount : '--';
                   const publishLibraryNum = aiData.publishLibraryNum !== undefined ? aiData.publishLibraryNum : '--';
-                  aiPractice = (aiEvaluateReachCount !== '--' && publishLibraryNum !== '--') 
-                    ? `${aiEvaluateReachCount}/${publishLibraryNum}` 
+                  aiPractice = (aiEvaluateReachCount !== '--' && publishLibraryNum !== '--')
+                    ? `${aiEvaluateReachCount}/${publishLibraryNum}`
                     : '--';
                   console.log('[API学习记录]', course.courseName, 'AI实践数据:', aiPractice);
                 } else {
@@ -2539,7 +2638,7 @@
               } catch (e) {
                 console.error('[API学习记录]', course.courseName, 'AI实践API解析失败:', e);
               }
-              
+
               checkAllDone();
             },
             onerror: (err) => {
@@ -2555,7 +2654,7 @@
           // 分组任务API
           const groupTaskUrl = `https://stat2-ans.chaoxing.com/stat2/study-data/groupTask?${baseParams}`;
           console.log('[API学习记录]', course.courseName, '请求分组任务API:', groupTaskUrl);
-          
+
           GM_xmlhttpRequest({
             method: 'GET',
             url: groupTaskUrl,
@@ -2566,15 +2665,15 @@
             },
             onload: (response) => {
               console.log('[API学习记录]', course.courseName, '分组任务API响应状态:', response.status);
-              
+
               try {
                 const data = JSON.parse(response.responseText);
                 if (data.status && data.data) {
                   const taskData = data.data;
                   const taskNum = taskData.taskNum !== undefined ? taskData.taskNum : '--';
                   const publishTaskNum = taskData.publishTaskNum !== undefined ? taskData.publishTaskNum : '--';
-                  groupTask = (taskNum !== '--' && publishTaskNum !== '--') 
-                    ? `${taskNum}/${publishTaskNum}` 
+                  groupTask = (taskNum !== '--' && publishTaskNum !== '--')
+                    ? `${taskNum}/${publishTaskNum}`
                     : '--';
                   console.log('[API学习记录]', course.courseName, '分组任务数据:', groupTask);
                 } else {
@@ -2583,7 +2682,7 @@
               } catch (e) {
                 console.error('[API学习记录]', course.courseName, '分组任务API解析失败:', e);
               }
-              
+
               checkAllDone();
             },
             onerror: (err) => {
@@ -2599,7 +2698,7 @@
           // 请求学习任务页面，获取AI实践和分组任务数据
           const taskPageUrl = `https://mooc1.chaoxing.com/visit/stucoursemiddle?ismooc2=1&courseid=${course.courseId}&clazzid=${course.clazzId}&pageHeader=6`;
           console.log('[API学习记录]', course.courseName, '请求学习任务页面:', taskPageUrl);
-          
+
           GM_xmlhttpRequest({
             method: 'GET',
             url: taskPageUrl,
@@ -2610,32 +2709,32 @@
             },
             onload: (response) => {
               console.log('[API学习记录]', course.courseName, '学习任务页面响应状态:', response.status);
-              
+
               try {
                 const html = response.responseText;
                 const taskData = extractTaskDataFromHTML(html, course.courseName);
-                
+
                 // 如果从job API没有获取到数据，使用从HTML提取的数据
                 if (aiPractice === '--' && taskData.aiPractice !== '--') {
                   aiPractice = taskData.aiPractice;
                   console.log('[API学习记录]', course.courseName, '使用HTML数据更新AI实践:', aiPractice);
                 }
-                
+
                 if (groupTask === '--' && taskData.groupTask !== '--') {
                   groupTask = taskData.groupTask;
                   console.log('[API学习记录]', course.courseName, '使用HTML数据更新分组任务:', groupTask);
                 }
-                
+
                 // 同时更新章节测验数据（如果API没有返回）
                 if (chapterQuiz === '--' && taskData.chapterQuiz !== '--') {
                   chapterQuiz = taskData.chapterQuiz;
                 }
-                
+
                 console.log('[API学习记录]', course.courseName, '学习任务页面数据提取完成:', taskData);
               } catch (e) {
                 console.error('[API学习记录]', course.courseName, '解析学习任务页面失败:', e);
               }
-              
+
               checkAllDone();
             },
             onerror: (err) => {
@@ -2650,32 +2749,75 @@
         });
       };
 
+      const syncActivitiesToTodo = (allActivities) => {
+        const ongoingActivities = allActivities
+          .filter(activity => activity.ongoing)
+          .map(activity => ({
+            type: activity.type, title: activity.title, course: activity.courseName,
+            info: activity.endTime || '进行中', status: '进行中',
+            courseId: activity.courseId, clazzId: activity.clazzId, isActivity: true
+          }));
+        todoItems.value = [...todoItems.value.filter(item => !item.isActivity), ...ongoingActivities];
+        urgentTasks.value = todoItems.value.filter(item => {
+          const timeStr = item.leftTime || item.timeLeft || item.info || '';
+          return (timeStr.includes('小时') && parseInt(timeStr) <= 24)
+            || (timeStr.includes('天') && parseInt(timeStr) < 1)
+            || timeStr.includes('分钟') || timeStr.includes('分')
+            || (item.isActivity && item.status === '进行中');
+        });
+      };
+
+      const hydrateShortTermCache = () => {
+        if (!settings.value.shortTermCacheEnabled) return;
+        const cache = cleanupDashboardCache();
+        if (Array.isArray(cache.activities?.data)) {
+          activitiesItems.value = cache.activities.data;
+          activitiesLoaded.value = true;
+          activitiesFromCache.value = true;
+          syncActivitiesToTodo(cache.activities.data);
+        }
+        if (Array.isArray(cache.progress?.data)) {
+          courseProgressItems.value = cache.progress.data;
+          progressLoaded.value = true;
+          progressFromCache.value = true;
+          progressLastUpdate.value = new Date(cache.progress.savedAt).toLocaleTimeString();
+        }
+      };
+
       // 加载所有课程进度（带延迟机制）
       const loadAllCourseProgress = async () => {
+        if (loadingProgress.value) return;
         if (!isProgressEnabled()) {
           console.log('[课程进度] 查询功能已关闭，跳过加载');
           courseProgressItems.value = [];
           return;
         }
-        
+
         console.log('[课程进度] 开始加载课程进度...');
         loadingProgress.value = true;
         try {
           const courses = await getAllCourses();
-          console.log('[课程进度] 获取到课程:', courses.length, '个');
-          if (courses.length > 0) {
+          const activeCourses = courses.filter(course => !isCourseIgnored(course));
+          console.log(`[课程进度] 获取到课程: ${courses.length} 个，已忽略: ${courses.length - activeCourses.length} 个，待查询: ${activeCourses.length} 个`);
+          if (activeCourses.length > 0) {
             const requestDelay = getProgressDelay();
             console.log('[课程进度] 使用请求延迟:', requestDelay, 'ms');
-            
+
             // 使用延迟机制逐个请求，避免触发验证码
             const results = [];
-            for (let i = 0; i < courses.length; i++) {
-              console.log(`[课程进度] 正在获取第 ${i + 1}/${courses.length} 个课程...`);
-              const result = await getCourseProgress(courses[i]);
+            for (let i = 0; i < activeCourses.length; i++) {
+              const course = activeCourses[i];
+              // 运行中若刚被忽略，则跳过尚未发出的进度 API 请求。
+              if (isCourseIgnored(course)) {
+                console.log(`[课程进度] 跳过已忽略课程: ${course.courseName}`);
+                continue;
+              }
+              console.log(`[课程进度] 正在获取第 ${i + 1}/${activeCourses.length} 个课程...`);
+              const result = await getCourseProgress(course);
               results.push(result);
-              
+
               // 如果不是最后一个课程，等待延迟时间
-              if (i < courses.length - 1) {
+              if (i < activeCourses.length - 1) {
                 await delay(requestDelay);
               }
             }
@@ -2710,7 +2852,14 @@
                 return parseInt(a.completionRate) - parseInt(b.completionRate);
               });
             progressLastUpdate.value = new Date().toLocaleTimeString();
+          } else {
+            courseProgressItems.value = [];
+            progressLastUpdate.value = new Date().toLocaleTimeString();
           }
+          progressLoaded.value = true;
+          progressFromCache.value = false;
+          if (settings.value.shortTermCacheEnabled) saveDashboardCache('progress', courseProgressItems.value);
+          startProgressAutoRefresh();
         } catch (e) {
           console.error('加载课程进度失败:', e);
         }
@@ -2728,6 +2877,118 @@
 
       // 当前视图状态：'dashboard' | 'todo' | 'homework' | 'exam' | 'activities' | 'progress'
       const currentView = vue.ref('dashboard');
+      let dashboardSkeletonTimer = null;
+      const dashboardSkeletonOverlay = vue.ref(false);
+      const dashboardSkeletonFading = vue.ref(false);
+      const settings = vue.ref(getSettings());
+      const settingsVersion = vue.ref(0);
+      const settingsCourses = vue.ref([]);
+      const settingsCoursesLoading = vue.ref(false);
+      const showCourseIgnoreDialog = vue.ref(false);
+      const showOtherTasksDialog = vue.ref(false);
+      const showBulkIgnoreDialog = vue.ref(false);
+      const bulkIgnoreSelection = vue.ref(new Set());
+      const bulkIgnoreOptions = [
+        { key: 'homework', label: '已完成作业（含 AI 实践）' },
+        { key: 'exam', label: '已完成或已过期考试' },
+        { key: 'activities', label: '已结束课程任务' },
+        { key: 'progress', label: '已完成课程进度' }
+      ];
+      const settingsToast = vue.ref('');
+      let settingsToastTimer = null;
+
+      const notifySettingsSaved = (message = '设置已保存，已实时应用') => {
+        settingsToast.value = message;
+        if (settingsToastTimer) clearTimeout(settingsToastTimer);
+        settingsToastTimer = setTimeout(() => { settingsToast.value = ''; }, 2600);
+      };
+
+      const updateSetting = (key, value) => {
+        settings.value = { ...settings.value, [key]: value };
+        saveSettings(settings.value);
+        settingsVersion.value++;
+      };
+      const shouldDisplayItem = (item) => {
+        settingsVersion.value;
+        const section = item._sectionType || 'unknown';
+        return !isItemIgnored(item, section)
+          && !isDynamicallyIgnored(item, section, settings.value)
+          && isOtherTaskVisible(item, settings.value);
+      };
+      const loadSettingsCourses = async () => {
+        if (settingsCoursesLoading.value || settingsCourses.value.length) return;
+        settingsCoursesLoading.value = true;
+        try { settingsCourses.value = await fetchCourseList(); }
+        catch (error) { console.error('[设置] 获取课程列表失败', error); }
+        finally { settingsCoursesLoading.value = false; }
+      };
+      const openSettings = async () => {
+        currentView.value = 'settings';
+      };
+      const openCourseIgnoreDialog = async () => {
+        showCourseIgnoreDialog.value = true;
+        await loadSettingsCourses();
+      };
+      const toggleOtherTaskType = (type, checked) => {
+        const selected = new Set(settings.value.otherTaskTypes || []);
+        if (checked) selected.add(type); else selected.delete(type);
+        updateSetting('otherTaskTypes', Array.from(selected));
+      };
+      const getOtherTasksSummary = () => {
+        if (settings.value.showOtherTasks) return '显示全部其他任务';
+        const selected = settings.value.otherTaskTypes || [];
+        return selected.length ? `已选 ${selected.length} 类` : '默认不显示';
+      };
+      const toggleCourseIgnored = (course, checked) => {
+        if (checked) ignoreCourse(course); else unignoreCourse(course);
+        ignoredVersion.value++;
+      };
+      const toggleBulkIgnoreType = (key, checked) => {
+        const selected = new Set(bulkIgnoreSelection.value);
+        if (checked) selected.add(key); else selected.delete(key);
+        bulkIgnoreSelection.value = selected;
+      };
+      const openBulkIgnoreDialog = () => {
+        const rules = settings.value.dynamicIgnoreRules || {};
+        bulkIgnoreSelection.value = new Set(bulkIgnoreOptions
+          .filter(option => rules[option.key])
+          .map(option => option.key));
+        showBulkIgnoreDialog.value = true;
+      };
+      const getCompletedItemsForBulkIgnore = (section) => {
+        switch (section) {
+          case 'homework':
+            return [...homeworkItems.value, ...activitiesItems.value.filter(item => item.type === 'AI实践')]
+              .filter(isExplicitlyCompletedHomework);
+          case 'exam': return examItems.value.filter(isExplicitlyClosedExam);
+          case 'activities': return activitiesItems.value.filter(item => item.type !== 'AI实践' && isExplicitlyEndedActivity(item));
+          case 'progress': return courseProgressItems.value.filter(isExplicitlyCompletedProgress);
+          default: return [];
+        }
+      };
+      const getBulkIgnorePreviewItems = () => {
+        const sectionLabels = { homework: '作业', exam: '考试', activities: '课程任务', progress: '课程进度' };
+        const seen = new Set();
+        const preview = [];
+        bulkIgnoreSelection.value.forEach(section => {
+          getCompletedItemsForBulkIgnore(section).forEach(item => {
+            const key = `${section}__${item.courseId || ''}__${item.clazzId || item.classId || ''}__${item.workId || item.examId || item.id || item.title || item.courseName || ''}`;
+            if (seen.has(key)) return;
+            seen.add(key);
+            preview.push({ item, section, label: sectionLabels[section] });
+          });
+        });
+        return preview;
+      };
+      const runBulkIgnore = () => {
+        const selected = bulkIgnoreSelection.value;
+        const dynamicIgnoreRules = Object.fromEntries(bulkIgnoreOptions
+          .map(option => [option.key, selected.has(option.key)]));
+        updateSetting('dynamicIgnoreRules', dynamicIgnoreRules);
+        showBulkIgnoreDialog.value = false;
+        bulkIgnoreSelection.value = new Set();
+        notifySettingsSaved('动态忽略规则已保存，列表已实时更新');
+      };
 
       // --- 忽略功能状态 ---
       const ignoredVersion = vue.ref(0); // 递增触发响应式更新
@@ -2827,23 +3088,31 @@
       // 过滤已忽略项的计算属性（传入对应板块的 sectionType）
       const filteredTodoItems = vue.computed(() => {
         ignoredVersion.value; // 触发依赖
-        return todoItems.value.filter(item => !isItemIgnored(item, 'todo'));
+        return todoItems.value.filter(item => shouldDisplayItem({ ...item, _sectionType: 'todo' }));
       });
       const filteredHomeworkItems = vue.computed(() => {
         ignoredVersion.value;
-        return homeworkItems.value.filter(item => !isItemIgnored(item, 'homework'));
+        const aiPracticeItems = activitiesItems.value.filter(item => item.type === 'AI实践');
+        return [...homeworkItems.value, ...aiPracticeItems]
+          .filter(item => shouldDisplayItem({ ...item, _sectionType: 'homework' }));
       });
       const filteredExamItems = vue.computed(() => {
         ignoredVersion.value;
-        return examItems.value.filter(item => !isItemIgnored(item, 'exam'));
+        return examItems.value.filter(item => shouldDisplayItem({ ...item, _sectionType: 'exam' }));
       });
       const filteredActivitiesItems = vue.computed(() => {
         ignoredVersion.value;
-        return activitiesItems.value.filter(item => !isItemIgnored(item, 'activities'));
+        return activitiesItems.value
+          .filter(item => item.type !== 'AI实践')
+          .filter(item => shouldDisplayItem({ ...item, _sectionType: 'activities' }));
       });
       const filteredCourseProgressItems = vue.computed(() => {
         ignoredVersion.value;
-        return courseProgressItems.value.filter(item => !isItemIgnored(item, 'progress'));
+        return courseProgressItems.value.filter(item => shouldDisplayItem({ ...item, _sectionType: 'progress' }));
+      });
+      const filteredUrgentTasks = vue.computed(() => {
+        ignoredVersion.value;
+        return urgentTasks.value.filter(item => shouldDisplayItem({ ...item, _sectionType: 'todo' }));
       });
 
       // 各板块已忽略数量
@@ -2864,7 +3133,7 @@
 
       const fetchCourseActivitiesOnHover = async (course) => {
         const cacheKey = getCourseActivitiesKey(course);
-        
+
         // 如果已经获取过，直接返回缓存数据
         if (courseActivitiesCache.value[cacheKey]?.fetched) {
           return courseActivitiesCache.value[cacheKey].activities;
@@ -2883,7 +3152,7 @@
 
         try {
           const activities = await fetchCourseActivities(course);
-          
+
           // 过滤出有用的活动类型（作业、测验、考试等）
           const filteredActivities = activities.filter(act => {
             const type = act.type;
@@ -2907,16 +3176,61 @@
         }
       };
 
+      let progressTooltipPortal = null;
+      const clearProgressTooltipPortal = () => {
+        if (!progressTooltipPortal) return;
+        progressTooltipPortal.item.classList.remove('tooltip-portal-active');
+        progressTooltipPortal.element.remove();
+        progressTooltipPortal = null;
+      };
+      const showProgressTooltipPortal = (itemElement) => {
+        clearProgressTooltipPortal();
+        const source = itemElement.querySelector('.progress-tooltip');
+        if (!source) return;
+        const portal = source.cloneNode(true);
+        portal.classList.add('progress-tooltip-portal');
+        document.body.appendChild(portal);
+        const rect = itemElement.getBoundingClientRect();
+        const isLeftSide = Array.prototype.indexOf.call(itemElement.parentElement.children, itemElement) % 2 === 1;
+        const width = portal.offsetWidth;
+        const height = portal.offsetHeight;
+        const left = isLeftSide
+          ? Math.max(16, rect.left - width - 12)
+          : Math.min(window.innerWidth - width - 16, rect.right + 12);
+        const top = Math.max(16, Math.min(rect.bottom - height, window.innerHeight - height - 16));
+        portal.style.left = `${left}px`;
+        portal.style.top = `${top}px`;
+        itemElement.classList.add('tooltip-portal-active');
+        progressTooltipPortal = { item: itemElement, element: portal };
+      };
+
       const handleProgressItemHover = async (event, course) => {
         const cacheKey = getCourseActivitiesKey(course);
         hoveredCourseKey.value = cacheKey;
-        
+        const itemElement = event.currentTarget;
+        // 首页底部课程才需要按视口改为向上；详情页固定采用侧边展开，避免反复触发上下重排。
+        const rect = itemElement.getBoundingClientRect();
+        const tooltipHeight = 380;
+        const isDetailItem = itemElement.classList.contains('detail-progress-item');
+        const shouldOpenUpward = !isDetailItem
+          && rect.bottom + tooltipHeight > window.innerHeight - 16
+          && rect.top > tooltipHeight;
+        itemElement.classList.toggle('tooltip-upward', shouldOpenUpward);
+        clearProgressTooltipPortal();
+
         // 预加载活动数据
         await fetchCourseActivitiesOnHover(course);
+        if (shouldOpenUpward && hoveredCourseKey.value === cacheKey && itemElement.matches(':hover')) {
+          showProgressTooltipPortal(itemElement);
+        }
       };
 
-      const handleProgressItemLeave = () => {
+      const handleProgressItemLeave = (event) => {
         hoveredCourseKey.value = null;
+        if (event && event.currentTarget) {
+          event.currentTarget.classList.remove('tooltip-upward');
+          clearProgressTooltipPortal();
+        }
       };
 
       const toggleProgressRestoreItem = (key) => {
@@ -2982,11 +3296,11 @@
               return arr.sort((a, b) => {
                 const aHasData = hasData(a);
                 const bHasData = hasData(b);
-                
+
                 // 有数据的排前面
                 if (aHasData && !bHasData) return -1;
                 if (!aHasData && bHasData) return 1;
-                
+
                 // 都有数据，按完成率升序
                 const rateA = parseInt(a.completionRate) || 0;
                 const rateB = parseInt(b.completionRate) || 0;
@@ -3110,25 +3424,8 @@
           });
         } catch (e) { console.error("Fetch exams from table failed", e); }
 
-        // 获取进行中的课程活动
-        let ongoingActivities = [];
-        try {
-          const courses = await fetchCourseList();
-          const batchSize = 5;
-          for (let i = 0; i < courses.length; i += batchSize) {
-            const batch = courses.slice(i, i + batchSize);
-            const batchResults = await Promise.all(batch.map(course => fetchCourseActivities(course)));
-            batchResults.flat().filter(activity => activity.ongoing).forEach(activity => {
-              ongoingActivities.push({
-                type: activity.type, title: activity.title, course: activity.courseName,
-                info: activity.endTime || '进行中', status: '进行中',
-                courseId: activity.courseId, clazzId: activity.clazzId, isActivity: true
-              });
-            });
-          }
-        } catch (e) { console.error('[仪表盘] 获取课程任务失败:', e); }
-
-        todoItems.value = [...pendingTasks, ...pendingExams, ...ongoingActivities];
+        // 课程任务由 loadActivitiesData 统一读取；保留已先完成加载的活动，避免并发请求覆盖首页待办。
+        todoItems.value = [...pendingTasks, ...pendingExams, ...todoItems.value.filter(item => item.isActivity)];
 
         // 计算紧急任务
         urgentTasks.value = todoItems.value.filter(item => {
@@ -3171,6 +3468,7 @@
 
       // 获取课程任务数据
       const loadActivitiesData = async () => {
+        if (loading.value.activities || activitiesFetched.value) return;
         loading.value.activities = true;
         try {
           const courses = await fetchCourseList();
@@ -3182,6 +3480,12 @@
             allActivities.push(...batchResults.flat());
           }
           activitiesItems.value = allActivities;
+          // 首页与任务详情共用本次读取结果，避免再为待办重复遍历所有课程。
+          syncActivitiesToTodo(allActivities);
+          activitiesLoaded.value = true;
+          activitiesFetched.value = true;
+          activitiesFromCache.value = false;
+          if (settings.value.shortTermCacheEnabled) saveDashboardCache('activities', allActivities);
         } catch (error) { console.error('[仪表盘] 加载课程任务失败:', error); }
         loading.value.activities = false;
       };
@@ -3210,6 +3514,7 @@
       };
 
       const getHomeworkLink = (item) => {
+        if (item.isActivity) return getActivityLink(item);
         const url = new URL(API_VISIT_COURSE);
         url.searchParams.append("courseid", item.courseId);
         url.searchParams.append("clazzid", item.clazzId);
@@ -3235,11 +3540,216 @@
       // 切换视图函数（不跳转外部页面，在内部切换视图）
       const openFullScreen = (type) => {
         currentView.value = type;
+        if (type === 'activities') loadActivitiesData();
+        if (type === 'progress') loadAllCourseProgress();
       };
 
       // 返回仪表盘
       const backToDashboard = () => {
-        currentView.value = 'dashboard';
+        // 先独立绘制骨架页，再进入列表页，避免两页同时重排造成可感知卡顿。
+        currentView.value = 'dashboard-loading';
+        dashboardSkeletonOverlay.value = false;
+        dashboardSkeletonFading.value = false;
+        if (dashboardSkeletonTimer) clearTimeout(dashboardSkeletonTimer);
+        requestAnimationFrame(() => {
+          dashboardSkeletonTimer = setTimeout(() => {
+            currentView.value = 'dashboard';
+            dashboardSkeletonOverlay.value = true;
+            requestAnimationFrame(() => {
+              dashboardSkeletonFading.value = true;
+              dashboardSkeletonTimer = setTimeout(() => {
+                dashboardSkeletonOverlay.value = false;
+                dashboardSkeletonFading.value = false;
+                dashboardSkeletonTimer = null;
+              }, 340);
+            });
+          }, 160);
+        });
+      };
+
+      const renderDashboardSkeletonContent = () => vue.createVNode('div', { class: 'main-content' }, [
+        vue.createVNode('div', { class: 'dashboard-skeleton-refresh' }, [
+          vue.createVNode('span', { class: 'dashboard-skeleton-spinner' }),
+          vue.createVNode('span', null, '正在整理学习清单')
+        ]),
+        vue.createVNode('div', { class: 'dashboard-header dashboard-skeleton-header' }, [
+          vue.createVNode('div', { class: 'dashboard-skeleton-block dashboard-skeleton-title' }),
+          vue.createVNode('div', { class: 'dashboard-skeleton-block dashboard-skeleton-text' })
+        ]),
+        vue.createVNode('div', { class: 'dashboard-skeleton-alert' }, [
+          vue.createVNode('i', { class: 'dashboard-skeleton-dot' }),
+          vue.createVNode('div', { class: 'dashboard-skeleton-block dashboard-skeleton-alert-line' })
+        ]),
+        vue.createVNode('div', { class: 'dashboard-grid' }, [
+          vue.createVNode('div', { class: 'card dashboard-skeleton-card' }),
+          vue.createVNode('div', { class: 'card dashboard-skeleton-card' }),
+          vue.createVNode('div', { class: 'card dashboard-skeleton-card' })
+        ])
+      ]);
+
+      const renderDashboardSkeleton = () => vue.createVNode('div', { class: 'dashboard-wrapper dashboard-skeleton-page' }, [
+        renderDashboardSkeletonContent()
+      ]);
+
+      const renderDashboardSkeletonOverlay = () => vue.createVNode('div', {
+        class: dashboardSkeletonFading.value ? 'dashboard-skeleton-overlay is-leaving' : 'dashboard-skeleton-overlay'
+      }, [
+        renderDashboardSkeletonContent()
+      ]);
+
+      const renderLoadingSkeleton = (message) => vue.createVNode('div', { class: 'content-skeleton', role: 'status' }, [
+        vue.createVNode('div', { class: 'content-skeleton-lines' }, [
+          vue.createVNode('i', { class: 'content-skeleton-line wide' }),
+          vue.createVNode('i', { class: 'content-skeleton-line medium' }),
+          vue.createVNode('i', { class: 'content-skeleton-line short' })
+        ]),
+        vue.createVNode('div', { class: 'content-skeleton-message' }, [
+          vue.createVNode('span', { class: 'content-skeleton-spinner' }),
+          vue.createVNode('span', null, message)
+        ])
+      ]);
+
+      const renderSettingsView = () => {
+        ignoredVersion.value;
+        return vue.createVNode('div', { class: 'detail-view' }, [
+        vue.createVNode('div', { class: 'detail-header' }, [
+          vue.createVNode('div', { class: 'detail-header-left' }, [
+            vue.createVNode('button', { class: 'back-btn', onClick: backToDashboard }, '← 返回仪表盘'),
+            vue.createVNode('div', { class: 'detail-title' }, '统一设置')
+          ])
+        ]),
+        vue.createVNode('div', { class: 'detail-body', style: 'max-width:880px;' }, [
+          vue.createVNode('section', { class: 'settings-section' }, [
+            vue.createVNode('h3', { style: 'margin:0 0 8px;' }, '展示分类'),
+            vue.createVNode('p', { style: 'margin:0 0 12px;color:#64748b;' }, '默认只保留需要处理的学习任务；其他教学互动可按需展示。'),
+            vue.createVNode('button', { class: 'external-link-btn', onClick: () => { showOtherTasksDialog.value = true; } }, '配置其他任务'),
+            vue.createVNode('span', { style: 'margin-left:10px;color:#64748b;font-size:13px;' }, getOtherTasksSummary())
+          ]),
+          vue.createVNode('section', { class: 'settings-section', style: 'margin-top:24px;' }, [
+            vue.createVNode('h3', { style: 'margin:0 0 8px;' }, '忽略功能'),
+            vue.createVNode('p', { style: 'margin:0 0 12px;color:#64748b;' }, '开启后，列表中才显示“忽略”按钮；关闭不会清除既有忽略记录。'),
+            vue.createVNode('label', { class: 'settings-toggle-row' }, [
+              vue.createVNode('input', { class: 'settings-toggle-input', type: 'checkbox', checked: settings.value.ignoreEnabled, 'aria-label': '开启忽略按钮', onChange: e => updateSetting('ignoreEnabled', e.target.checked) }),
+              vue.createVNode('span', { class: 'settings-toggle-track', 'aria-hidden': 'true' }, [
+                vue.createVNode('span', { class: 'settings-toggle-knob' })
+              ]),
+              vue.createVNode('span', { class: 'settings-toggle-copy' }, [
+                vue.createVNode('strong', null, '显示忽略操作'),
+                vue.createVNode('small', null, settings.value.ignoreEnabled ? '已开启，可在列表中忽略内容' : '默认关闭，不影响已有忽略记录')
+              ])
+            ])
+          ]),
+          vue.createVNode('section', { class: 'settings-section', style: 'margin-top:24px;' }, [
+            vue.createVNode('h3', { style: 'margin:0 0 8px;' }, '按课程忽略'),
+            vue.createVNode('p', { style: 'margin:0 0 12px;color:#64748b;' }, '勾选课程后，该课程的作业、视频/任务点、AI 实践、分组讨论、测验、考试及其他任务都会自动隐藏。'),
+            vue.createVNode('button', { class: 'external-link-btn', onClick: openCourseIgnoreDialog }, '选择要忽略的课程'),
+            vue.createVNode('span', { style: 'margin-left:10px;color:#64748b;font-size:13px;' }, `已忽略 ${getIgnoredItemsBySection('course').length} 门课程`)
+          ]),
+          vue.createVNode('section', { class: 'settings-section', style: 'margin-top:24px;' }, [
+            vue.createVNode('h3', { style: 'margin:0 0 8px;' }, '短时缓存'),
+            vue.createVNode('p', { style: 'margin:0 0 12px;color:#64748b;' }, '用于短时间内快速刷新时先显示上次的课程任务和课程进度，随后自动更新。缓存有效期为 5 分钟，默认关闭。'),
+            vue.createVNode('label', { class: 'settings-toggle-row' }, [
+              vue.createVNode('input', { class: 'settings-toggle-input', type: 'checkbox', checked: settings.value.shortTermCacheEnabled, 'aria-label': '开启短时缓存', onChange: e => updateSetting('shortTermCacheEnabled', e.target.checked) }),
+              vue.createVNode('span', { class: 'settings-toggle-track', 'aria-hidden': 'true' }, [
+                vue.createVNode('span', { class: 'settings-toggle-knob' })
+              ]),
+              vue.createVNode('span', { class: 'settings-toggle-copy' }, [
+                vue.createVNode('strong', null, '短时缓存'),
+                vue.createVNode('small', null, settings.value.shortTermCacheEnabled ? '已开启，缓存内容会标记并后台更新' : '已关闭，每次直接读取最新数据')
+              ])
+            ])
+          ]),
+          vue.createVNode('section', { class: 'settings-section', style: 'margin-top:24px;' }, [
+            vue.createVNode('h3', { style: 'margin:0 0 8px;' }, '动态忽略已完成或已过期内容'),
+            vue.createVNode('p', { style: 'margin:0 0 12px;color:#64748b;' }, '规则会自动作用于之后加载或未来出现的匹配内容；取消勾选只会停用规则，不会恢复你手动忽略的内容。'),
+            vue.createVNode('button', { class: 'external-link-btn', onClick: openBulkIgnoreDialog }, '配置动态忽略规则')
+          ])
+        ]),
+        showCourseIgnoreDialog.value ? vue.createVNode('div', { class: 'confirm-overlay', onClick: () => { showCourseIgnoreDialog.value = false; } }, [
+          vue.createVNode('div', { class: 'confirm-dialog course-ignore-dialog', onClick: e => e.stopPropagation() }, [
+            vue.createVNode('div', { class: 'confirm-title' }, '选择要忽略的课程'),
+            vue.createVNode('div', { class: 'confirm-hint', style: 'margin-bottom:12px;' }, '课程被忽略后，所有栏目及高优先级待办都会同步隐藏。'),
+            settingsCoursesLoading.value ? vue.createVNode('div', { class: 'loading-text' }, '正在读取课程…') :
+              settingsCourses.value.length === 0 ? vue.createVNode('div', { class: 'empty-state' }, '暂无可管理课程') :
+                vue.createVNode('div', { class: 'course-ignore-list' }, settingsCourses.value.map(course =>
+                  vue.createVNode('label', { class: 'course-ignore-option' }, [
+                    vue.createVNode('input', { type: 'checkbox', checked: isCourseIgnored(course), onChange: e => toggleCourseIgnored(course, e.target.checked) }),
+                    vue.createVNode('span', null, course.courseName)
+                  ])
+                )),
+            vue.createVNode('div', { class: 'confirm-actions' }, [
+              vue.createVNode('button', { class: 'confirm-ok-btn', onClick: () => { showCourseIgnoreDialog.value = false; notifySettingsSaved('课程忽略已保存，列表已实时更新'); } }, '完成')
+            ])
+          ])
+        ]) : null,
+        showOtherTasksDialog.value ? vue.createVNode('div', { class: 'confirm-overlay', onClick: () => { showOtherTasksDialog.value = false; } }, [
+          vue.createVNode('div', { class: 'confirm-dialog other-tasks-dialog', onClick: e => e.stopPropagation() }, [
+            vue.createVNode('div', { class: 'confirm-title' }, '配置其他任务'),
+            vue.createVNode('div', { class: 'confirm-hint', style: 'margin-bottom:12px;' }, '可选择显示全部其他任务，或仅显示你勾选的类型。'),
+            vue.createVNode('label', { class: 'other-task-all-option' }, [
+              vue.createVNode('input', { type: 'checkbox', checked: settings.value.showOtherTasks, onChange: e => updateSetting('showOtherTasks', e.target.checked) }),
+              vue.createVNode('span', null, '显示全部其他任务')
+            ]),
+            vue.createVNode('div', { class: 'course-ignore-list', style: settings.value.showOtherTasks ? 'opacity:.55;pointer-events:none;' : '' }, OTHER_TASK_TYPES.map(type =>
+              vue.createVNode('label', { class: 'course-ignore-option' }, [
+                vue.createVNode('input', { type: 'checkbox', checked: (settings.value.otherTaskTypes || []).includes(type), onChange: e => toggleOtherTaskType(type, e.target.checked) }),
+                vue.createVNode('span', null, type)
+              ])
+            )),
+            vue.createVNode('div', { class: 'confirm-actions' }, [
+              vue.createVNode('button', { class: 'confirm-ok-btn', onClick: () => { showOtherTasksDialog.value = false; notifySettingsSaved('其他任务展示设置已保存，列表已实时更新'); } }, '完成')
+            ])
+          ])
+        ]) : null,
+        showBulkIgnoreDialog.value ? vue.createVNode('div', { class: 'confirm-overlay', onClick: () => { showBulkIgnoreDialog.value = false; } }, [
+          vue.createVNode('div', { class: 'confirm-dialog bulk-ignore-dialog', onClick: e => e.stopPropagation() }, [
+            vue.createVNode('div', { class: 'confirm-title' }, '动态忽略已完成或已过期内容'),
+            vue.createVNode('div', { class: 'confirm-hint', style: 'margin-bottom:12px;' }, '规则会持续作用于以后出现的匹配内容；取消勾选不会释放你手动忽略的内容。'),
+            (() => {
+              const previewItems = getBulkIgnorePreviewItems();
+              const previewLimit = 100;
+              return vue.createVNode('div', { class: 'bulk-ignore-layout' }, [
+                vue.createVNode('div', { class: 'bulk-ignore-rules' }, [
+                  vue.createVNode('div', { class: 'bulk-ignore-panel-title' }, '选择规则'),
+                  vue.createVNode('div', { class: 'course-ignore-list' }, bulkIgnoreOptions.map(option =>
+                    vue.createVNode('label', { class: 'course-ignore-option' }, [
+                      vue.createVNode('input', { type: 'checkbox', checked: bulkIgnoreSelection.value.has(option.key), onChange: e => toggleBulkIgnoreType(option.key, e.target.checked) }),
+                      vue.createVNode('span', null, option.label),
+                      vue.createVNode('span', { style: 'margin-left:auto;color:#94a3b8;font-size:12px;' }, String(getCompletedItemsForBulkIgnore(option.key).length))
+                    ])
+                  ))
+                ]),
+                vue.createVNode('aside', { class: 'bulk-ignore-preview' }, [
+                  vue.createVNode('div', { class: 'bulk-ignore-preview-header' }, [
+                    vue.createVNode('span', { class: 'bulk-ignore-panel-title' }, '将被忽略的内容'),
+                    vue.createVNode('span', { class: 'bulk-ignore-preview-count' }, `共 ${previewItems.length} 项`)
+                  ]),
+                  previewItems.length === 0
+                    ? vue.createVNode('div', { class: 'bulk-ignore-preview-empty' }, '勾选左侧规则后，在这里预览会被忽略的内容')
+                    : vue.createVNode('div', { class: 'bulk-ignore-preview-list' }, [
+                      previewItems.slice(0, previewLimit).map(entry => vue.createVNode('div', { class: 'bulk-ignore-preview-item' }, [
+                        vue.createVNode('span', { class: 'bulk-ignore-type' }, entry.label),
+                        vue.createVNode('div', { class: 'bulk-ignore-preview-copy' }, [
+                          vue.createVNode('div', { class: 'bulk-ignore-preview-name' }, entry.item.title || entry.item.courseName || '未命名内容'),
+                          vue.createVNode('div', { class: 'bulk-ignore-preview-course' }, entry.item.course || entry.item.courseName || '课程信息暂缺')
+                        ])
+                      ])),
+                      previewItems.length > previewLimit ? vue.createVNode('div', { class: 'bulk-ignore-preview-more' }, `其余 ${previewItems.length - previewLimit} 项将在保存后按规则自动忽略`) : null
+                    ])
+                ])
+              ]);
+            })(),
+            vue.createVNode('div', { class: 'confirm-actions' }, [
+              vue.createVNode('button', { class: 'confirm-cancel-btn', onClick: () => { showBulkIgnoreDialog.value = false; bulkIgnoreSelection.value = new Set(); } }, '取消'),
+              vue.createVNode('button', { class: 'confirm-ok-btn', onClick: runBulkIgnore }, '保存规则')
+            ])
+          ])
+        ]) : null,
+        settingsToast.value ? vue.createVNode('div', { class: 'settings-toast', role: 'status' }, [
+          vue.createVNode('span', null, '✓'),
+          vue.createVNode('span', null, settingsToast.value)
+        ]) : null
+        ]);
       };
 
       // 跳转到原始页面（真正的外部跳转）
@@ -3255,13 +3765,16 @@
       };
 
       vue.onMounted(() => {
+        cleanupDashboardCache();
+        hydrateShortTermCache();
+        setInterval(cleanupDashboardCache, DASHBOARD_CACHE_TTL);
         loadTodoData();
         loadHomeworkData();
         loadExamData();
+        // 首页卡片与高优先级信息属于核心内容，首次打开必须完整加载。
+        // 仅设置课程列表、课程进度悬浮详情等非首屏资源保持按需请求。
         loadActivitiesData();
-        // 加载课程进度数据
         loadAllCourseProgress();
-        startProgressAutoRefresh();
       });
 
       return (_ctx, _cache) => {
@@ -3278,9 +3791,7 @@
         const _component_v_icon = vue.resolveComponent("v-icon");
         const _component_v_container = vue.resolveComponent("v-container");
 
-        // 仪表盘 CSS 样式 (v2.2.0 新设计)
         const dashboardStyle = `
-          /* 全局重置 */
           .dashboard-wrapper {
             font-family: "Microsoft YaHei", "PingFang SC", -apple-system, BlinkMacSystemFont, sans-serif;
             background-color: #f5f7fa;
@@ -3290,7 +3801,6 @@
           .dashboard-wrapper * { box-sizing: border-box; }
           .dashboard-wrapper a { text-decoration: none; color: inherit; }
 
-          /* 主体内容 */
           .main-content {
             width: 100%;
             max-width: 1200px;
@@ -3303,7 +3813,7 @@
             height: 6px;
           }
           ::-webkit-scrollbar-track {
-            background: transparent; 
+            background: transparent;
           }
           ::-webkit-scrollbar-thumb {
             background: #e0e0e0;
@@ -3312,7 +3822,7 @@
           ::-webkit-scrollbar-thumb:hover {
             background: #d0d0d0;
           }
-          
+
           /* 欢迎语区域 */
           .dashboard-header {
             margin-bottom: 24px;
@@ -3341,6 +3851,25 @@
             font-size: 14px;
             color: #8c8c8c;
           }
+          .settings-onboarding {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            padding: 12px 14px;
+            border: 1px solid #cfe8ff;
+            border-radius: 10px;
+            background: linear-gradient(135deg, #f0f9ff, #f8fbff);
+            color: #315a7d;
+            font-size: 13px;
+            line-height: 1.55;
+          }
+          .settings-onboarding-copy { display: flex; align-items: center; gap: 9px; }
+          .settings-onboarding-icon {
+            display: inline-flex; align-items: center; justify-content: center;
+            width: 26px; height: 26px; border-radius: 8px; background: #dff1ff; font-size: 15px;
+          }
+          .settings-onboarding-actions { display: flex; gap: 8px; flex-shrink: 0; }
 
           /* 紧急提醒条 */
           .urgent-strip {
@@ -3368,8 +3897,31 @@
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
             gap: 20px;
-            align-items: start;
+            align-items: stretch;
           }
+          .dashboard-skeleton-page { background: #f5f7fa; }
+          .dashboard-skeleton-overlay { position: fixed; inset: 0; z-index: 100001; overflow: auto; padding: 20px; background: #f5f7fa; opacity: 1; transition: opacity 340ms cubic-bezier(.22,.61,.36,1); pointer-events: none; }
+          .dashboard-skeleton-overlay.is-leaving { opacity: 0; }
+          .dashboard-skeleton-refresh { display: flex; justify-content: flex-end; align-items: center; gap: 8px; height: 28px; margin-bottom: 8px; color: #7c8aa5; font-size: 12px; letter-spacing: .2px; }
+          .dashboard-skeleton-spinner { width: 14px; height: 14px; border: 2px solid #d5e7fa; border-top-color: #5b9fe9; border-radius: 50%; animation: dashboard-skeleton-spin .75s linear infinite; }
+          .dashboard-skeleton-header { min-height: 92px; display: flex; flex-direction: column; justify-content: center; gap: 12px; }
+          .dashboard-skeleton-block, .dashboard-skeleton-card::before, .dashboard-skeleton-card::after {
+            display: block;
+            border-radius: 999px;
+            background: linear-gradient(90deg, #edf1f5 25%, #f8fafc 45%, #edf1f5 65%);
+            background-size: 220% 100%;
+            animation: dashboard-skeleton-shine 1s linear infinite;
+          }
+          .dashboard-skeleton-title { width: 180px; height: 22px; }
+          .dashboard-skeleton-text { width: 300px; max-width: 65%; height: 13px; }
+          .dashboard-skeleton-alert { height: 48px; padding: 0 20px; margin-bottom: 20px; display: flex; align-items: center; gap: 12px; border-radius: 10px; border: 1px solid #ffe5dc; background: #fffaf8; }
+          .dashboard-skeleton-dot { width: 9px; height: 9px; border-radius: 50%; background: #ffcbb8; }
+          .dashboard-skeleton-alert-line { width: min(460px, 72%); height: 14px; }
+          .dashboard-skeleton-card { min-height: 245px; padding: 24px; overflow: hidden; }
+          .dashboard-skeleton-card::before { content: ''; width: 104px; height: 18px; }
+          .dashboard-skeleton-card::after { content: ''; width: 78%; height: 14px; margin-top: 42px; box-shadow: 0 42px 0 #eef2f6, 0 84px 0 #eef2f6; }
+          @keyframes dashboard-skeleton-shine { to { background-position: -220% 0; } }
+          @keyframes dashboard-skeleton-spin { to { transform: rotate(360deg); } }
 
           /* 卡片通用样式 */
           .card {
@@ -3420,6 +3972,17 @@
             padding: 0 12px;
             max-height: 350px;
             overflow-y: auto;
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+          }
+          .card-body > .empty-state {
+            flex: 1;
+            min-height: 180px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
           }
 
           /* 列表项 */
@@ -3495,6 +4058,18 @@
             color: #bfbfbf;
             font-size: 14px;
           }
+          .lazy-load-state {
+            width: 100%;
+            border: 0;
+            background: transparent;
+            cursor: pointer;
+            color: #7c8aa5;
+            transition: color .2s, background .2s;
+          }
+          .lazy-load-state:hover {
+            color: #1677ff;
+            background: #f0f7ff;
+          }
 
           /* 美化进度条 */
           .loading-state {
@@ -3510,6 +4085,15 @@
             animation: spin 1s linear infinite;
             margin: 0 auto;
           }
+          .content-skeleton { min-height: 180px; padding: 24px 14px; display: flex; flex-direction: column; justify-content: center; gap: 22px; }
+          .content-skeleton-lines { display: grid; gap: 14px; }
+          .content-skeleton-line { display: block; height: 14px; border-radius: 99px; background: linear-gradient(90deg, #edf2f7 25%, #f8fafc 45%, #edf2f7 65%); background-size: 220% 100%; animation: dashboard-skeleton-shine 1s linear infinite; }
+          .content-skeleton-line.wide { width: 88%; }
+          .content-skeleton-line.medium { width: 67%; }
+          .content-skeleton-line.short { width: 45%; }
+          .content-skeleton-message { display: flex; align-items: center; justify-content: center; gap: 8px; color: #7c8aa5; font-size: 13px; }
+          .content-skeleton-spinner { width: 15px; height: 15px; border: 2px solid #d5e7fa; border-top-color: #5b9fe9; border-radius: 50%; animation: dashboard-skeleton-spin .75s linear infinite; }
+          .cache-source-note { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 3px 8px; border-radius: 999px; background: #fff7e6; color: #d48806; font-size: 12px; font-weight: 500; }
           @keyframes spin {
             0% { transform: rotate(0deg); }
             100% { transform: rotate(360deg); }
@@ -3552,24 +4136,25 @@
             transform: translateY(-2px);
             z-index: 99999;
           }
-          /* 查看全部页面中悬浮窗显示在下方 */
+          /* 详情页沿用首页的侧边悬浮，避免上下方向切换造成页面抖动。 */
           .detail-progress-item .progress-tooltip {
-            left: 50% !important;
+            left: calc(100% + 12px) !important;
             right: auto !important;
-            top: calc(100% + 8px);
-            transform: translateX(-50%);
-            width: 320px;
-            max-height: 450px;
+            top: 0;
+            bottom: auto;
+            transform: none;
+            width: 280px;
+            max-height: 500px;
             z-index: 100000 !important;
           }
           .detail-progress-item .progress-tooltip::before {
-            left: 50% !important;
+            left: -8px !important;
             right: auto !important;
-            top: -8px;
+            top: 20px;
             bottom: auto;
             border: 8px solid transparent;
-            border-bottom-color: #fff;
-            border-right-color: transparent;
+            border-right-color: #fff;
+            border-bottom-color: transparent;
             border-left-color: transparent;
           }
           .detail-header {
@@ -3705,7 +4290,7 @@
           }
           .sort-select:hover { border-color: #40a9ff; }
           .sort-select:focus { border-color: #1890ff; box-shadow: 0 0 0 2px rgba(24,144,255,0.2); }
-          
+
           /* 查看按钮 */
           .view-btn {
             padding: 6px 12px;
@@ -3756,14 +4341,26 @@
             grid-column: span 2;
             overflow: hidden;
           }
+          .progress-card .card-body {
+            height: 350px;
+            min-height: 0;
+            max-height: 350px;
+            flex: 0 0 350px;
+            overflow-y: auto;
+            overflow-x: hidden;
+            overscroll-behavior: contain;
+            scrollbar-gutter: stable;
+          }
           .progress-items-grid {
             display: grid;
             grid-template-columns: 1fr 1fr;
             gap: 12px 16px;
             align-items: stretch;
             grid-auto-rows: 1fr;
-            overflow: hidden;
+            overflow: visible;
           }
+          /* 课程进度主体与其他卡片一致，保持固定区域并通过自身滚动查看。 */
+          .tooltip-overflow-visible { overflow: visible !important; }
           .progress-item {
             display: flex;
             align-items: flex-start;
@@ -3822,11 +4419,37 @@
             border-right-color: transparent;
             border-left-color: #fff;
           }
+          .detail-progress-item:nth-child(even) .progress-tooltip {
+            left: auto !important;
+            right: calc(100% + 12px) !important;
+          }
+          .detail-progress-item:nth-child(even) .progress-tooltip::before {
+            left: auto !important;
+            right: -8px !important;
+          }
+          .progress-item.tooltip-upward .progress-tooltip {
+            top: auto;
+            bottom: 0;
+          }
+          .progress-item.tooltip-upward .progress-tooltip::before {
+            top: auto;
+            bottom: 20px;
+          }
+          .progress-item.tooltip-portal-active > .progress-tooltip { display: none !important; }
+          .progress-tooltip-portal {
+            display: block !important;
+            position: fixed !important;
+            right: auto !important;
+            bottom: auto !important;
+            transform: none !important;
+            z-index: 100002 !important;
+            pointer-events: none;
+          }
           .progress-item:hover .progress-tooltip,
           .detail-progress-item:hover .progress-tooltip {
             display: block;
           }
-          
+
           /* 增强版悬浮窗样式 - 活动列表区域 */
           .tooltip-activities-section {
             margin-top: 12px;
@@ -3927,13 +4550,16 @@
             background: #d9d9d9;
             color: #666;
           }
-          
+
           @media (max-width: 960px) {
             .progress-items-grid {
               grid-template-columns: 1fr;
             }
           }
           @media (max-width: 720px) {
+            .bulk-ignore-dialog { width: min(560px, calc(100vw - 24px)); }
+            .bulk-ignore-layout { grid-template-columns: 1fr; }
+            .bulk-ignore-preview-list { max-height: 180px; }
             .progress-card .card-body {
               overflow-x: hidden;
             }
@@ -4235,6 +4861,64 @@
             width: 380px;
             max-width: calc(100vw - 32px);
           }
+          .course-ignore-dialog { width: 560px; }
+          .other-tasks-dialog { width: 480px; }
+          .bulk-ignore-dialog { width: 900px; }
+          .bulk-ignore-layout { display: grid; grid-template-columns: minmax(260px, .9fr) minmax(340px, 1.1fr); gap: 18px; min-height: 310px; }
+          .bulk-ignore-rules, .bulk-ignore-preview { min-width: 0; padding: 12px; border: 1px solid #e8edf4; border-radius: 10px; background: #fbfdff; }
+          .bulk-ignore-panel-title { font-size: 13px; font-weight: 600; color: #334155; }
+          .bulk-ignore-rules .course-ignore-list { margin-top: 10px; max-height: 280px; }
+          .bulk-ignore-preview { display: flex; flex-direction: column; }
+          .bulk-ignore-preview-header { display: flex; justify-content: space-between; align-items: center; padding-bottom: 10px; border-bottom: 1px solid #e8edf4; }
+          .bulk-ignore-preview-count { padding: 2px 8px; border-radius: 999px; background: #fff1f0; color: #cf1322; font-size: 12px; }
+          .bulk-ignore-preview-list { flex: 1; min-height: 0; max-height: 280px; overflow-y: auto; margin-top: 8px; display: grid; gap: 7px; }
+          .bulk-ignore-preview-item { display: flex; align-items: flex-start; gap: 8px; padding: 8px; border-radius: 7px; background: #fff; border: 1px solid #eef2f6; }
+          .bulk-ignore-type { flex: 0 0 auto; padding: 2px 6px; border-radius: 4px; background: #fff7e6; color: #d48806; font-size: 11px; }
+          .bulk-ignore-preview-copy { min-width: 0; }
+          .bulk-ignore-preview-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #334155; font-size: 13px; }
+          .bulk-ignore-preview-course { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 3px; color: #94a3b8; font-size: 12px; }
+          .bulk-ignore-preview-empty { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 210px; text-align: center; color: #94a3b8; font-size: 13px; }
+          .bulk-ignore-preview-more { padding: 8px 2px 2px; color: #64748b; font-size: 12px; text-align: center; }
+          .other-task-all-option {
+            display: flex; align-items: center; gap: 10px; margin: 0 0 10px;
+            padding: 11px 12px; border-radius: 8px; background: #eff6ff; color: #1d4ed8; cursor: pointer;
+          }
+          .settings-toast {
+            position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%);
+            z-index: 12000; display: flex; align-items: center; gap: 8px;
+            padding: 11px 16px; border-radius: 10px; background: #1f2937; color: #fff;
+            box-shadow: 0 10px 28px rgba(15, 23, 42, .22); font-size: 13px;
+            animation: settings-toast-in .18s ease-out;
+          }
+          @keyframes settings-toast-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+          .course-ignore-list { max-height: 360px; overflow-y: auto; display: grid; gap: 8px; padding: 2px; }
+          .course-ignore-option {
+            display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+            border: 1px solid #e5e7eb; border-radius: 8px; color: #334155; cursor: pointer;
+          }
+          .course-ignore-option:hover { background: #f8fafc; border-color: #93c5fd; }
+          .settings-toggle-row {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            width: fit-content;
+            padding: 10px 14px;
+            border: 1px solid #dbe7f5;
+            border-radius: 12px;
+            background: linear-gradient(135deg, #f8fbff, #f2f8ff);
+            cursor: pointer;
+            transition: border-color .2s, box-shadow .2s, transform .2s;
+          }
+          .settings-toggle-row:hover { border-color: #91caff; box-shadow: 0 5px 14px rgba(24, 144, 255, .10); transform: translateY(-1px); }
+          .settings-toggle-input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+          .settings-toggle-track { width: 42px; height: 24px; padding: 3px; border-radius: 999px; background: #cbd5e1; transition: background .22s ease; }
+          .settings-toggle-knob { display: block; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(15,23,42,.25); transition: transform .22s cubic-bezier(.22,.61,.36,1); }
+          .settings-toggle-input:checked + .settings-toggle-track { background: #1677ff; }
+          .settings-toggle-input:checked + .settings-toggle-track .settings-toggle-knob { transform: translateX(18px); }
+          .settings-toggle-input:focus-visible + .settings-toggle-track { outline: 3px solid rgba(22,119,255,.24); outline-offset: 2px; }
+          .settings-toggle-copy { display: flex; flex-direction: column; gap: 2px; color: #1e293b; }
+          .settings-toggle-copy strong { font-size: 14px; font-weight: 600; }
+          .settings-toggle-copy small { color: #64748b; font-size: 12px; }
           .confirm-title {
             font-size: 16px;
             font-weight: 600;
@@ -4439,7 +5123,9 @@
         const renderDetailView = (type) => {
           const viewItems = getViewItems(type);
           const sortedItems = sortItems(viewItems, type, currentSort.value);
-          const isLoading = getViewLoading(type);
+          const isLoading = getViewLoading(type)
+            && !(type === 'activities' && activitiesFromCache.value)
+            && !(type === 'progress' && progressFromCache.value);
           const title = getViewTitle(type);
           const dotColors = { todo: '#1890ff', homework: '#faad14', exam: '#f5222d', activities: '#52c41a', progress: '#722ed1' };
           // 使用 getIgnoredItemsBySection 精确按板块过滤
@@ -4511,25 +5197,27 @@
                 vue.createVNode("div", { class: "detail-title" }, [
                   vue.createVNode("span", { class: "indicator-dot", style: `background: ${dotColors[type]};` }),
                   title,
+                  ((type === 'activities' && activitiesFromCache.value) || (type === 'progress' && progressFromCache.value))
+                    ? vue.createVNode("span", { class: "cache-source-note" }, "缓存内容 · 正在更新") : null,
                   vue.createVNode("span", { class: "detail-count" }, `共 ${viewItems.length} 项`)
                 ])
               ]),
               vue.createVNode("div", { style: "display:flex;gap:8px;align-items:center;" }, [
                 // 已忽略按钮
-                vue.createVNode("button", {
+                settings.value.ignoreEnabled ? vue.createVNode("button", {
                   class: "ignored-panel-btn",
                   onClick: () => { showIgnoredPanel.value = true; selectedForRestore.value = new Set(); }
-                }, `🚫 已忽略(${ignoredCountNow})`),
+                }, `🚫 已忽略(${ignoredCountNow})`) : null,
                 // 多选按钮
-                vue.createVNode("button", {
+                settings.value.ignoreEnabled ? vue.createVNode("button", {
                   class: `select-mode-btn ${selectMode.value ? 'active' : ''}`,
                   onClick: toggleSelectMode
-                }, selectMode.value ? "✕ 退出多选" : "多选"),
-                // 在原始页面打开
-                vue.createVNode("button", {
+                }, selectMode.value ? "✕ 退出多选" : "多选") : null,
+                // 仅作业、考试存在对应原始聚合页；待办、课程任务和课程进度不显示无效入口。
+                (type === 'homework' || type === 'exam') ? vue.createVNode("button", {
                   class: "external-link-btn",
                   onClick: () => navigateToOriginal(type)
-                }, "在原始页面打开")
+                }, "在原始页面打开") : null
               ])
             ]),
             // 工具栏：排序选择器
@@ -4553,10 +5241,7 @@
             // 详情页内容
             vue.createVNode("div", { class: "detail-body" }, [
               isLoading
-                ? vue.createVNode("div", { class: "loading-state" }, [
-                  vue.createVNode("div", { class: "loading-spinner" }),
-                  vue.createVNode("div", { class: "loading-text" }, "加载中...")
-                ])
+                ? renderLoadingSkeleton(`正在加载${title}…`)
                 : sortedItems.length === 0
                   ? vue.createVNode("div", { class: "empty-state" }, "暂无数据")
                   : type === 'progress'
@@ -4569,17 +5254,17 @@
                           const cachedData = courseActivitiesCache.value[cacheKey];
                           const activitiesLoading = cachedData?.loading || false;
                           const activities = cachedData?.activities || [];
-                          
+
                           // 分类活动
                           const quizActivities = activities.filter(a => a.type?.includes('测验') || a.type?.includes('练习'));
                           const workActivities = activities.filter(a => a.type?.includes('作业'));
                           const examActivities = activities.filter(a => a.type?.includes('考试'));
                           const interactiveActivities = activities.filter(a => a.type?.includes('讨论') || a.type?.includes('抢答') || a.type?.includes('评分'));
-                          
+
                           return vue.createVNode("div", {
                             class: "detail-progress-item",
                             onMouseenter: (e) => handleProgressItemHover(e, item),
-                            onMouseleave: () => handleProgressItemLeave(),
+                            onMouseleave: e => handleProgressItemLeave(e),
                             onClick: () => {
                               if (item.studyDataUrl) {
                                 window.open(item.studyDataUrl, '_blank');
@@ -4600,7 +5285,7 @@
                               vue.createVNode("div", { class: "progress-tasks-count" },
                                 `${item.completedTasks}/${item.totalTasks} 任务点`
                               ),
-                              !selectMode.value ? vue.createVNode("button", {
+                              settings.value.ignoreEnabled && !selectMode.value ? vue.createVNode("button", {
                                 class: "ignore-btn",
                                 onClick: (e) => { e.stopPropagation(); requestIgnore(item, 'progress'); }
                               }, "🚫") : null
@@ -4635,12 +5320,12 @@
                               // 活动列表
                               vue.createVNode("div", { class: "tooltip-activities-section" }, [
                                 vue.createVNode("div", { class: "tooltip-activities-title" }, "📚 学习活动"),
-                                activitiesLoading 
+                                activitiesLoading
                                   ? vue.createVNode("div", { class: "tooltip-loading" }, "加载中...")
                                   : activities.length === 0
                                     ? vue.createVNode("div", { class: "tooltip-no-activities" }, "暂无学习活动")
                                     : [
-                                        workActivities.length > 0 
+                                        workActivities.length > 0
                                           ? vue.createVNode("div", { class: "tooltip-activity-group" }, [
                                               vue.createVNode("div", { class: "activity-group-title" }, [
                                                 vue.createVNode("span", { class: "activity-icon" }, "📝"),
@@ -4648,7 +5333,7 @@
                                                 vue.createVNode("span", { class: "activity-count" }, `(${workActivities.length})`)
                                               ]),
                                               vue.createVNode("div", { class: "activity-list" },
-                                                workActivities.slice(0, 5).map(act => 
+                                                workActivities.slice(0, 5).map(act =>
                                                   vue.createVNode("div", { class: `activity-item ${act.ongoing ? 'ongoing' : (act.finished ? 'finished' : '')}` }, [
                                                     vue.createVNode("span", { class: "activity-name" }, act.title),
                                                     vue.createVNode("span", { class: `activity-status ${act.ongoing ? 'status-ongoing' : (act.finished ? 'status-finished' : 'status-pending')}` },
@@ -4742,11 +5427,8 @@
                         ])
                       ]),
                       vue.createVNode("div", { class: "item-time-status" }, [
-                        // 状态信息区
+                        // 详情页仅保留设计后的状态标签，避免重复显示浅灰状态/时间文本。
                         vue.createVNode("div", { class: "status-info" }, [
-                          (item.leftTime || item.timeLeft || item.info) ? vue.createVNode("span", {
-                            class: `time-display ${item.isUrgent || parseTimeToMinutes(item.leftTime || item.timeLeft || item.info) < 24 * 60 ? 'urgent' : ''}`
-                          }, item.leftTime || item.timeLeft || item.info) : null,
                           vue.createVNode("span", {
                             class: `badge ${getItemBadgeClass(type, item)}`
                           }, getItemStatus(type, item))
@@ -4757,7 +5439,7 @@
                           onClick: (e) => { e.stopPropagation(); window.open(getItemLink(type, item), '_blank'); }
                         }, "查看"),
                         // 忽略按钮（非多选模式下才显示）
-                        !selectMode.value ? vue.createVNode("button", {
+                        settings.value.ignoreEnabled && !selectMode.value ? vue.createVNode("button", {
                           class: "ignore-btn",
                           onClick: (e) => { e.stopPropagation(); requestIgnore(item, type); }
                         }, "🚫 忽略") : null
@@ -4801,6 +5483,14 @@
           ]);
         };
 
+        if (currentView.value === 'settings') {
+          return vue.createVNode("div", { class: "dashboard-wrapper" }, [
+            vue.createVNode("div", { class: "main-content" }, [renderSettingsView()])
+          ]);
+        }
+        if (currentView.value === 'dashboard-loading') {
+          return renderDashboardSkeleton();
+        }
         if (currentView.value !== 'dashboard') {
           return vue.createVNode("div", { class: "dashboard-wrapper" }, [
             vue.createVNode("div", { class: "main-content" }, [
@@ -4809,7 +5499,6 @@
             renderConfirmDialog()
           ]);
         }
-
         // 渲染仪表盘视图
         return vue.createVNode("div", { class: "dashboard-wrapper" }, [
           vue.createVNode("div", { class: "main-content" }, [
@@ -4817,10 +5506,23 @@
             vue.createVNode("div", { class: "dashboard-header" }, [
               vue.createVNode("div", { class: "welcome-row" }, [
                 vue.createVNode("div", { class: "welcome-text" }, `👋 ${greeting.value}，${userName.value}`),
-                vue.createVNode("div", { class: "date-info" }, dateInfo.value)
+                vue.createVNode("div", { style: "display:flex;align-items:center;gap:12px;" }, [
+                  vue.createVNode("div", { class: "date-info" }, dateInfo.value),
+                  vue.createVNode("button", { class: "external-link-btn", onClick: openSettings }, "⚙ 设置")
+                ])
               ]),
+              !settings.value.settingsHintSeen ? vue.createVNode("div", { class: "settings-onboarding" }, [
+                vue.createVNode("div", { class: "settings-onboarding-copy" }, [
+                  vue.createVNode("span", { class: "settings-onboarding-icon" }, "✨"),
+                  vue.createVNode("span", null, "默认只展示核心学习任务；签到、问卷、抢答、通知等可在设置中按需开启。")
+                ]),
+                vue.createVNode("span", { class: "settings-onboarding-actions" }, [
+                  vue.createVNode("button", { class: "external-link-btn", onClick: () => { updateSetting('settingsHintSeen', true); openSettings(); } }, "去设置"),
+                  vue.createVNode("button", { class: "back-btn", onClick: () => updateSetting('settingsHintSeen', true) }, "知道了")
+                ])
+              ]) : null,
               // 紧急提醒条
-              urgentTasks.value.length > 0 ? vue.createVNode("div", {
+              filteredUrgentTasks.value.length > 0 ? vue.createVNode("div", {
                 class: "urgent-strip",
                 onClick: () => openFullScreen('todo')
               }, [
@@ -4828,8 +5530,8 @@
                   vue.createVNode("span", { class: "urgent-icon" }, "🔔"),
                   vue.createVNode("span", {}, [
                     "你还有 ",
-                    vue.createVNode("span", { class: "urgent-count" }, urgentTasks.value.length),
-                    ` 个高优先级任务待处理：${urgentTasks.value.slice(0, 2).map(t => t.title).join('、')}${urgentTasks.value.length > 2 ? '等...' : ''}`
+                    vue.createVNode("span", { class: "urgent-count" }, filteredUrgentTasks.value.length),
+                    ` 个高优先级任务待处理：${filteredUrgentTasks.value.slice(0, 2).map(t => t.title).join('、')}${filteredUrgentTasks.value.length > 2 ? '等...' : ''}`
                   ])
                 ]),
                 vue.createVNode("div", { class: "urgent-action" }, "去处理 >")
@@ -4852,12 +5554,9 @@
                 ]),
                 vue.createVNode("div", { class: "card-body" }, [
                   loading.value.todo
-                    ? vue.createVNode("div", { class: "loading-state" }, [
-                      vue.createVNode("div", { class: "loading-spinner" }),
-                      vue.createVNode("div", { class: "loading-text" }, "加载中...")
-                    ])
+                    ? renderLoadingSkeleton('正在加载待办任务…')
                     : filteredTodoItems.value.length === 0
-                      ? vue.createVNode("div", { class: "empty-state" }, "🎉 暂无待办任务")
+                      ? vue.createVNode("div", { class: "empty-state" }, "🎉 这里暂时还没有待办任务")
                       : sortItems(filteredTodoItems.value, 'todo', 'urgent').map(item =>
                         vue.createVNode("div", {
                           class: "list-item",
@@ -4876,10 +5575,10 @@
                             vue.createVNode("span", {
                               class: `badge ${item.isActivity ? 'status-warning' : (item.type === '作业' ? 'status-normal' : 'status-urgent')}`
                             }, item.type || '待办'),
-                            vue.createVNode("button", {
+                            settings.value.ignoreEnabled ? vue.createVNode("button", {
                               class: "ignore-btn",
                               onClick: (e) => { e.stopPropagation(); requestIgnore(item, 'todo'); }
-                            }, "🚫")
+                            }, "🚫") : null
                           ])
                         ])
                       )
@@ -4900,12 +5599,9 @@
                 ]),
                 vue.createVNode("div", { class: "card-body" }, [
                   loading.value.homework
-                    ? vue.createVNode("div", { class: "loading-state" }, [
-                      vue.createVNode("div", { class: "loading-spinner" }),
-                      vue.createVNode("div", { class: "loading-text" }, "加载中...")
-                    ])
+                    ? renderLoadingSkeleton('正在加载作业…')
                     : filteredHomeworkItems.value.length === 0
-                      ? vue.createVNode("div", { class: "empty-state" }, "暂无作业")
+                      ? vue.createVNode("div", { class: "empty-state" }, "📚 这里暂时还没有作业")
                       : sortItems(filteredHomeworkItems.value, 'homework', 'urgent').map(item =>
                         vue.createVNode("div", {
                           class: "list-item",
@@ -4922,10 +5618,10 @@
                             vue.createVNode("span", {
                               class: `badge ${item.uncommitted ? 'status-warning' : 'status-done'}`
                             }, item.uncommitted ? "待提交" : "已提交"),
-                            vue.createVNode("button", {
+                            settings.value.ignoreEnabled ? vue.createVNode("button", {
                               class: "ignore-btn",
                               onClick: (e) => { e.stopPropagation(); requestIgnore(item, 'homework'); }
-                            }, "🚫")
+                            }, "🚫") : null
                           ])
                         ])
                       )
@@ -4946,12 +5642,9 @@
                 ]),
                 vue.createVNode("div", { class: "card-body" }, [
                   loading.value.exam
-                    ? vue.createVNode("div", { class: "loading-state" }, [
-                      vue.createVNode("div", { class: "loading-spinner" }),
-                      vue.createVNode("div", { class: "loading-text" }, "加载中...")
-                    ])
+                    ? renderLoadingSkeleton('正在加载考试…')
                     : filteredExamItems.value.length === 0
-                      ? vue.createVNode("div", { class: "empty-state" }, "🎉 暂无考试")
+                      ? vue.createVNode("div", { class: "empty-state" }, "📝 这里暂时还没有考试")
                       : sortItems(filteredExamItems.value, 'exam', 'urgent').map(item =>
                         vue.createVNode("div", {
                           class: "list-item",
@@ -4968,10 +5661,10 @@
                             vue.createVNode("span", {
                               class: `badge ${item.finished ? 'status-done' : (item.expired ? 'status-gray' : 'status-urgent')}`
                             }, item.finished ? "已完成" : (item.expired ? "已过期" : "进行中")),
-                            vue.createVNode("button", {
+                            settings.value.ignoreEnabled ? vue.createVNode("button", {
                               class: "ignore-btn",
                               onClick: (e) => { e.stopPropagation(); requestIgnore(item, 'exam'); }
-                            }, "🚫")
+                            }, "🚫") : null
                           ])
                         ])
                       )
@@ -4983,7 +5676,8 @@
                 vue.createVNode("div", { class: "card-header" }, [
                   vue.createVNode("div", { class: "card-title" }, [
                     vue.createVNode("span", { class: "indicator-dot", style: "background: #52c41a;" }),
-                    "课程任务"
+                    "课程任务",
+                    activitiesFromCache.value ? vue.createVNode("span", { class: "cache-source-note" }, "缓存内容 · 正在更新") : null
                   ]),
                   vue.createVNode("a", {
                     class: "card-more",
@@ -4991,13 +5685,12 @@
                   }, "查看全部")
                 ]),
                 vue.createVNode("div", { class: "card-body" }, [
-                  loading.value.activities
-                    ? vue.createVNode("div", { class: "loading-state" }, [
-                      vue.createVNode("div", { class: "loading-spinner" }),
-                      vue.createVNode("div", { class: "loading-text" }, "加载中...")
-                    ])
+                  loading.value.activities && !activitiesLoaded.value
+                    ? renderLoadingSkeleton('正在加载课程任务…')
+                    : !activitiesLoaded.value
+                      ? vue.createVNode("button", { class: "empty-state lazy-load-state", onClick: () => openFullScreen('activities') }, "点击查看全部，按需加载课程任务")
                     : filteredActivitiesItems.value.length === 0
-                      ? vue.createVNode("div", { class: "empty-state" }, "暂无课程任务")
+                      ? vue.createVNode("div", { class: "empty-state" }, "✨ 这里暂时还没有课程任务")
                       : sortItems(filteredActivitiesItems.value, 'activities', 'urgent').map(item =>
                         vue.createVNode("div", {
                           class: "list-item",
@@ -5017,10 +5710,10 @@
                             vue.createVNode("span", {
                               class: `badge ${item.finished ? 'status-done' : (item.ongoing ? 'status-warning' : 'status-normal')}`
                             }, item.status || (item.finished ? "已完成" : "进行中")),
-                            vue.createVNode("button", {
+                            settings.value.ignoreEnabled ? vue.createVNode("button", {
                               class: "ignore-btn",
                               onClick: (e) => { e.stopPropagation(); requestIgnore(item, 'activities'); }
-                            }, "🚫")
+                            }, "🚫") : null
                           ])
                         ])
                       )
@@ -5032,7 +5725,8 @@
                 vue.createVNode("div", { class: "card-header" }, [
                   vue.createVNode("div", { class: "card-title" }, [
                     vue.createVNode("span", { class: "indicator-dot", style: "background: #722ed1;" }),
-                    "课程进度"
+                    "课程进度",
+                    progressFromCache.value ? vue.createVNode("span", { class: "cache-source-note" }, "缓存内容 · 正在更新") : null
                   ]),
                   vue.createVNode("a", {
                     class: "card-more",
@@ -5059,9 +5753,15 @@
                           loadAllCourseProgress();
                         }
                       }
-                    }, isProgressEnabled() ? "🔍 查询中" : "❌ 查询已关闭"),
+                    }, !isProgressEnabled()
+                      ? "❌ 查询已关闭"
+                      : loadingProgress.value
+                        ? "🔄 查询中"
+                        : progressLoaded.value
+                          ? "✓ 已查询"
+                          : "🔍 待查询"),
                     // 延迟时间提示
-                    vue.createVNode("span", { 
+                    vue.createVNode("span", {
                       style: "font-size: 11px; color: #999; margin-left: 4px;"
                     }, `延迟${getProgressDelay()}ms`),
                     vue.createVNode("button", {
@@ -5118,11 +5818,10 @@
                       })()
                     ])
                     // 正常进度列表
-                    : loadingProgress.value
-                      ? vue.createVNode("div", { class: "loading-state" }, [
-                        vue.createVNode("div", { class: "loading-spinner" }),
-                        vue.createVNode("div", { class: "loading-text" }, "正在获取课程进度...")
-                      ])
+                    : loadingProgress.value && !progressLoaded.value
+                      ? renderLoadingSkeleton('正在加载课程进度…')
+                      : !progressLoaded.value
+                        ? vue.createVNode("button", { class: "empty-state lazy-load-state", onClick: () => openFullScreen('progress') }, "点击查看全部，按需加载课程进度")
                       : filteredCourseProgressItems.value.length === 0
                         ? vue.createVNode("div", { class: "empty-state" }, "暂无课程进度数据")
                         : vue.createVNode("div", { class: "progress-items-grid" },
@@ -5133,17 +5832,17 @@
                             const cachedData = courseActivitiesCache.value[cacheKey];
                             const activitiesLoading = cachedData?.loading || false;
                             const activities = cachedData?.activities || [];
-                            
+
                             // 分类活动
                             const quizActivities = activities.filter(a => a.type?.includes('测验') || a.type?.includes('练习'));
                             const workActivities = activities.filter(a => a.type?.includes('作业'));
                             const examActivities = activities.filter(a => a.type?.includes('考试'));
                             const interactiveActivities = activities.filter(a => a.type?.includes('讨论') || a.type?.includes('抢答') || a.type?.includes('评分'));
-                            
+
                             return vue.createVNode("div", {
                               class: "progress-item",
                               onMouseenter: (e) => handleProgressItemHover(e, course),
-                              onMouseleave: () => handleProgressItemLeave(),
+                              onMouseleave: e => handleProgressItemLeave(e),
                               onClick: () => {
                                 if (course.studyDataUrl) {
                                   window.open(course.studyDataUrl, '_blank');
@@ -5164,10 +5863,10 @@
                                 vue.createVNode("div", { class: "progress-tasks-count" },
                                   `${course.completedTasks}/${course.totalTasks} 任务点`
                                 ),
-                                vue.createVNode("button", {
+                                settings.value.ignoreEnabled ? vue.createVNode("button", {
                                   class: "ignore-btn",
                                   onClick: (e) => { e.stopPropagation(); requestIgnore(course, 'progress'); }
-                                }, "🚫")
+                                }, "🚫") : null
                               ]),
                               // 增强版悬浮提示
                               vue.createVNode("div", { class: "progress-tooltip" }, [
@@ -5196,19 +5895,19 @@
                                   vue.createVNode("span", { class: "label" }, "分组任务"),
                                   vue.createVNode("span", { class: "value" }, course.groupTask || "点击查看")
                                 ]),
-                                
+
                                 // 活动列表区域
                                 vue.createVNode("div", { class: "tooltip-activities-section" }, [
                                   vue.createVNode("div", { class: "tooltip-activities-title" }, "📚 学习活动"),
-                                  
+
                                   // 加载状态
-                                  activitiesLoading 
+                                  activitiesLoading
                                     ? vue.createVNode("div", { class: "tooltip-loading" }, "正在加载活动...")
                                     : activities.length === 0
                                       ? vue.createVNode("div", { class: "tooltip-no-activities" }, "暂无学习活动")
                                       : [
                                           // 作业
-                                          workActivities.length > 0 
+                                          workActivities.length > 0
                                             ? vue.createVNode("div", { class: "tooltip-activity-group" }, [
                                                 vue.createVNode("div", { class: "activity-group-title" }, [
                                                   vue.createVNode("span", { class: "activity-icon" }, "📝"),
@@ -5216,7 +5915,7 @@
                                                   vue.createVNode("span", { class: "activity-count" }, `(${workActivities.length})`)
                                                 ]),
                                                 vue.createVNode("div", { class: "activity-list" },
-                                                  workActivities.slice(0, 3).map(act => 
+                                                  workActivities.slice(0, 3).map(act =>
                                                     vue.createVNode("div", { class: `activity-item ${act.ongoing ? 'ongoing' : (act.finished ? 'finished' : '')}` }, [
                                                       vue.createVNode("span", { class: "activity-name" }, act.title),
                                                       vue.createVNode("span", { class: `activity-status ${act.ongoing ? 'status-ongoing' : (act.finished ? 'status-finished' : 'status-pending')}` },
@@ -5227,7 +5926,7 @@
                                                 )
                                               ])
                                             : null,
-                                          
+
                                           // 考试
                                           examActivities.length > 0
                                             ? vue.createVNode("div", { class: "tooltip-activity-group" }, [
@@ -5248,7 +5947,7 @@
                                                 )
                                               ])
                                             : null,
-                                          
+
                                           // 测验
                                           quizActivities.length > 0
                                             ? vue.createVNode("div", { class: "tooltip-activity-group" }, [
@@ -5269,7 +5968,7 @@
                                                 )
                                               ])
                                             : null,
-                                          
+
                                           // 互动测验
                                           interactiveActivities.length > 0
                                             ? vue.createVNode("div", { class: "tooltip-activity-group" }, [
@@ -5292,7 +5991,7 @@
                                             : null
                                         ]
                                 ]),
-                                
+
                                 vue.createVNode("div", {
                                   style: "margin-top: 10px; padding-top: 8px; border-top: 1px solid #f0f0f0; font-size: 12px; color: #1890ff; text-align: center; cursor: pointer;"
                                 }, "📊 点击查看完整学习记录")
@@ -5305,7 +6004,8 @@
             ])
           ]),
           // 全局确认弹窗
-          renderConfirmDialog()
+          renderConfirmDialog(),
+          dashboardSkeletonOverlay.value ? renderDashboardSkeletonOverlay() : null
         ]);
       };
     }
