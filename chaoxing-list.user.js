@@ -1,14 +1,16 @@
 // ==UserScript==
-// @name         学习通作业/考试/任务列表（优化版）
+// @name         学习通作业/考试/任务列表（Beta 测试版）
 // @namespace    https://github.com/Cooanyh
-// @version      2.5.1
+// @version      2.6.0-beta.1
 // @author       甜檸Cirtron (lcandy2); Modified by Coren
-// @description  【优化版】支持作业、考试与课程任务快速查看；提供统一设置、截止提醒、任务分类筛选、按课程忽略及任务引擎模块汇总。
+// @description  【Beta 测试版】支持作业、考试与课程任务快速查看；提供统一设置、截止提醒、任务分类筛选、按课程忽略及任务引擎模块汇总。
 // @license      AGPL-3.0-or-later
 // @copyright    lcandy2 All Rights Reserved
 // @copyright    2025, Coren (Modified based on original work)
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=chaoxing.com
 // @source       https://github.com/Cooanyh/chaoxing-list
+// @downloadURL  https://raw.githubusercontent.com/Cooanyh/chaoxing-list/beta/2.6.0-beta.1/chaoxing-list.user.js
+// @updateURL    https://raw.githubusercontent.com/Cooanyh/chaoxing-list/beta/2.6.0-beta.1/chaoxing-list.user.js
 // @match        *://i.chaoxing.com/*
 // @match        *://i.mooc.chaoxing.com/space/index*
 // @match        *://i.mooc.chaoxing.com/settings*
@@ -175,6 +177,74 @@
   const compareCourseProgressByName = (a, b) => compareEmptyProgressLast(a, b)
     || (a.courseName || '').localeCompare(b.courseName || '', 'zh-CN');
 
+  const getActiveAccountId = () => {
+    const value = document.cookie.split(';').map(part => part.trim()).find(part => part.startsWith('_uid='));
+    const id = value ? value.slice(5) : '';
+    return /^\d+$/.test(id) && !/^0+$/.test(id) ? id : '';
+  };
+  const pageAccountId = getActiveAccountId();
+  const isPageAccountCurrent = () => getActiveAccountId() === pageAccountId;
+  const getAccountStorageKey = (key) => pageAccountId && isPageAccountCurrent() ? key + ':account:' + pageAccountId : null;
+  const readAccountStorage = (key) => {
+    const scoped = getAccountStorageKey(key);
+    return scoped ? localStorage.getItem(scoped) : null;
+  };
+  const writeAccountStorage = (key, value) => {
+    const scoped = getAccountStorageKey(key);
+    if (scoped) localStorage.setItem(scoped, value);
+  };
+  const assertPageAccount = () => {
+    if (!isPageAccountCurrent()) throw new Error('登录账号已变化，请刷新页面后重新读取');
+  };
+  const createReadCoordinator = ({ maxConcurrent = 2, minInterval = 160 } = {}) => {
+    const pending = new Map(), recent = new Map(), queue = [];
+    let active = 0, nextStartAt = 0;
+    const pump = () => {
+      while (active < maxConcurrent && queue.length) {
+        const job = queue.shift();
+        active++;
+        const startAt = Math.max(Date.now(), nextStartAt);
+        nextStartAt = startAt + minInterval;
+        delay(Math.max(0, startAt - Date.now())).then(() => {
+          assertPageAccount();
+          return job.reader();
+        }).then(value => {
+          assertPageAccount();
+          if (job.ttl > 0 && pageAccountId && job.isCacheable(value)) {
+            recent.set(job.key, { value, expiresAt: Date.now() + job.ttl });
+            while (recent.size > 200) recent.delete(recent.keys().next().value);
+          }
+          job.resolve(value);
+        }).catch(job.reject).finally(() => { active--; pump(); });
+      }
+    };
+    return {
+      read(key, reader, { ttl = 15000, isCacheable = () => true } = {}) {
+        if (!isPageAccountCurrent()) return Promise.reject(new Error('登录账号已变化，请刷新页面后重新读取'));
+        if (pending.has(key)) return pending.get(key);
+        const cached = recent.get(key);
+        if (cached && cached.expiresAt > Date.now()) return Promise.resolve(cached.value);
+        recent.delete(key);
+        const request = new Promise((resolve, reject) => queue.push({ key, reader, ttl, isCacheable, resolve, reject }));
+        const tracked = request.finally(() => { if (pending.get(key) === tracked) pending.delete(key); });
+        pending.set(key, tracked);
+        pump();
+        return tracked;
+      },
+      clear() { recent.clear(); }
+    };
+  };
+  const courseListReads = createReadCoordinator({ maxConcurrent: 1, minInterval: 0 });
+  const courseActivityReads = createReadCoordinator();
+  const taskPageReads = createReadCoordinator();
+  const fetchTaskPage = (url) => taskPageReads.read(url, async () => {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error('任务页面读取失败：HTTP ' + response.status);
+    const html = await response.text();
+    if (/passport2\.chaoxing\.com/.test(response.url || '')) throw new Error('登录状态已失效，请重新登录');
+    return html;
+  }, { ttl: 0 });
+
   // --- 忽略管理 - 使用 localStorage 持久化 ---
   const IGNORE_STORAGE_KEY = 'chaoxing_ignored_items';
   const SETTINGS_STORAGE_KEY = 'chaoxing_list_settings_v1';
@@ -211,7 +281,7 @@
   const saveSettings = (settings) => localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ ...DEFAULT_SETTINGS, ...settings }));
   const getDeadlineReminderState = () => {
     try {
-      const stored = JSON.parse(localStorage.getItem(DEADLINE_REMINDER_STORAGE_KEY) || '{}');
+      const stored = JSON.parse(readAccountStorage(DEADLINE_REMINDER_STORAGE_KEY) || '{}');
       if (!stored || typeof stored !== 'object' || !stored.tasks || typeof stored.tasks !== 'object') return { tasks: {} };
       return {
         ...stored,
@@ -221,11 +291,14 @@
     } catch { return { tasks: {} }; }
   };
   const saveDeadlineReminderState = (state) => {
-    try { localStorage.setItem(DEADLINE_REMINDER_STORAGE_KEY, JSON.stringify(state)); }
+    try { writeAccountStorage(DEADLINE_REMINDER_STORAGE_KEY, JSON.stringify(state)); }
     catch (error) { console.warn('[临近提醒] 保存提醒状态失败:', error); }
   };
   const getDashboardCache = () => {
-    try { return JSON.parse(localStorage.getItem(DASHBOARD_CACHE_STORAGE_KEY) || '{}'); }
+    try {
+      const cached = JSON.parse(readAccountStorage(DASHBOARD_CACHE_STORAGE_KEY) || '{}');
+      return cached && typeof cached === 'object' && !Array.isArray(cached) ? cached : {};
+    }
     catch { return {}; }
   };
   const cleanupDashboardCache = () => {
@@ -234,13 +307,13 @@
     Object.keys(cache).forEach(key => {
       if (!cache[key] || !cache[key].savedAt || now - cache[key].savedAt > DASHBOARD_CACHE_TTL) delete cache[key];
     });
-    try { localStorage.setItem(DASHBOARD_CACHE_STORAGE_KEY, JSON.stringify(cache)); } catch { /* localStorage 不可用时直接跳过 */ }
+    try { writeAccountStorage(DASHBOARD_CACHE_STORAGE_KEY, JSON.stringify(cache)); } catch { /* localStorage 不可用时直接跳过 */ }
     return cache;
   };
   const saveDashboardCache = (key, data) => {
     const cache = cleanupDashboardCache();
     cache[key] = { savedAt: Date.now(), data };
-    try { localStorage.setItem(DASHBOARD_CACHE_STORAGE_KEY, JSON.stringify(cache)); } catch (error) { console.warn('[短时缓存] 写入失败', error); }
+    try { writeAccountStorage(DASHBOARD_CACHE_STORAGE_KEY, JSON.stringify(cache)); } catch (error) { console.warn('[短时缓存] 写入失败', error); }
   };
   const isOtherTask = (item) => item && item.isActivity && !CORE_TASK_TYPES.has(item.type);
   const isOtherTaskVisible = (item, settings) => !isOtherTask(item) || settings.showOtherTasks || (settings.otherTaskTypes || []).includes(item.type);
@@ -299,12 +372,12 @@
 
   const getIgnoredItems = () => {
     try {
-      return JSON.parse(localStorage.getItem(IGNORE_STORAGE_KEY) || '{}');
+      return JSON.parse(readAccountStorage(IGNORE_STORAGE_KEY) || '{}');
     } catch { return {}; }
   };
 
   const saveIgnoredItems = (items) => {
-    localStorage.setItem(IGNORE_STORAGE_KEY, JSON.stringify(items));
+    writeAccountStorage(IGNORE_STORAGE_KEY, JSON.stringify(items));
   };
 
   // 生成唯一标识（包含板块前缀，防止不同板块同名项冲突）
@@ -755,7 +828,7 @@
   };
 
   // 获取所有课程列表
-  const fetchCourseList = async () => {
+  const fetchCourseListOnce = async () => {
     let skippedCourseCount = 0;
     let wasEmpty = false;
     try {
@@ -824,6 +897,11 @@
     }
   };
 
+  const fetchCourseList = () => courseListReads.read('courses', fetchCourseListOnce, {
+    ttl: 30000,
+    isCacheable: courses => courses.length > 0 && !courseListDiagnostics.get(courses)?.skippedCourseCount
+  });
+
   const getArrayByPaths = (value, paths) => {
     for (const path of paths) {
       let current = value;
@@ -863,7 +941,6 @@
   };
 
   const courseActivityIssues = new Map();
-  const courseActivityInFlight = new Map();
   const courseListDiagnostics = new WeakMap();
   const getCourseActivityKey = (course) => `${course?.courseId || ''}__${course?.clazzId || course?.classId || ''}`;
   const clearCourseActivityIssues = () => courseActivityIssues.clear();
@@ -877,7 +954,7 @@
     const courseListResult = Array.isArray(courses) ? courseListDiagnostics.get(courses) : null;
     const issues = (courses || []).flatMap(course => {
       const sources = [...(courseActivityIssues.get(getCourseActivityKey(course)) || [])];
-      return sources.length ? [{ courseName: course.courseName, sources }] : [];
+      return sources.length ? [{ courseName: course.courseName, courseKey: getCourseActivityKey(course), sources }] : [];
     });
     for (let i = 0; i < (courseListResult?.skippedCourseCount || 0); i += 1) {
       issues.push({ courseName: '未识别课程', sources: ['课程列表'] });
@@ -1512,16 +1589,19 @@
     }
   };
 
-  const fetchCourseActivities = (course) => {
-    const key = getCourseActivityKey(course);
-    const current = courseActivityInFlight.get(key);
-    if (current) return current;
-
-    const request = fetchCourseActivitiesOnce(course).finally(() => {
-      if (courseActivityInFlight.get(key) === request) courseActivityInFlight.delete(key);
+  const fetchCourseActivities = (course) => courseActivityReads.read(getCourseActivityKey(course),
+    () => fetchCourseActivitiesOnce(course), {
+      isCacheable: () => getCourseActivityIssues([course]).length === 0
     });
-    courseActivityInFlight.set(key, request);
-    return request;
+
+  const mergeCourseActivitySnapshot = (previous, incoming, courses, issues) => {
+    const failed = new Set(issues.map(issue => issue.courseKey).filter(Boolean));
+    const known = new Set(courses.map(getCourseActivityKey));
+    const hasListIssues = issues.some(issue => issue.sources.includes('课程列表'));
+    const preserved = previous.filter(item => failed.has(getCourseActivityKey(item)) ||
+      (hasListIssues && !known.has(getCourseActivityKey(item))));
+    const preservedKeys = new Set(preserved.map(getCourseActivityKey));
+    return [...preserved, ...incoming.filter(item => !preservedKeys.has(getCourseActivityKey(item)))];
   };
 
   // 获取所有课程的任务汇总
@@ -2345,8 +2425,7 @@
         const seenExamIds = new Set();
 
         try {
-          const res1 = await fetch('https://mooc1-api.chaoxing.com/exam-ans/exam/phone/examcode');
-          const text1 = await res1.text();
+          const text1 = await fetchTaskPage('https://mooc1-api.chaoxing.com/exam-ans/exam/phone/examcode');
           const parser1 = new DOMParser();
           const doc1 = parser1.parseFromString(text1, 'text/html');
           const exams1 = extractExams(doc1);
@@ -2366,8 +2445,7 @@
         }
 
         try {
-          const res2 = await fetch(API_EXAM_LIST);
-          const text2 = await res2.text();
+          const text2 = await fetchTaskPage(API_EXAM_LIST);
           const parser2 = new DOMParser();
           const doc2 = parser2.parseFromString(text2, 'text/html');
           const exams2 = extractExamsFromTable(doc2);
@@ -3083,7 +3161,7 @@
               encMap[c.clazzId] = c.enc;
             }
           });
-          localStorage.setItem('chaoxing_course_enc', JSON.stringify(encMap));
+          writeAccountStorage('chaoxing_course_enc', JSON.stringify(encMap));
           console.log('[课程进度] enc参数已保存到localStorage');
 
           // 异步获取 pEnc
@@ -3153,9 +3231,9 @@
 
                   // 保存到 localStorage
                   try {
-                    const pEncMap = JSON.parse(localStorage.getItem('chaoxing_course_pEnc') || '{}');
+                    const pEncMap = JSON.parse(readAccountStorage('chaoxing_course_pEnc') || '{}');
                     pEncMap[course.clazzId] = pEnc;
-                    localStorage.setItem('chaoxing_course_pEnc', JSON.stringify(pEncMap));
+                    writeAccountStorage('chaoxing_course_pEnc', JSON.stringify(pEncMap));
                     console.log('[课程进度] pEnc已保存到localStorage:', course.courseName, course.clazzId, pEnc);
                   } catch (e) {
                     console.error('[课程进度] 保存pEnc失败:', e);
@@ -3173,9 +3251,9 @@
                   console.log('[课程进度] 从页面找到enc:', course.courseName, 'enc:', course.enc);
 
                   try {
-                    const encMap = JSON.parse(localStorage.getItem('chaoxing_course_enc') || '{}');
+                    const encMap = JSON.parse(readAccountStorage('chaoxing_course_enc') || '{}');
                     encMap[course.clazzId] = course.enc;
-                    localStorage.setItem('chaoxing_course_enc', JSON.stringify(encMap));
+                    writeAccountStorage('chaoxing_course_enc', JSON.stringify(encMap));
                   } catch (e) {
                     console.error('[课程进度] 保存enc失败:', e);
                   }
@@ -3352,7 +3430,7 @@
         let enc = course.enc;
         if (!enc) {
           try {
-            const encMap = JSON.parse(localStorage.getItem('chaoxing_course_enc') || '{}');
+            const encMap = JSON.parse(readAccountStorage('chaoxing_course_enc') || '{}');
             enc = encMap[course.clazzId] || '';
             console.log('[API学习记录]', course.courseName, '从localStorage获取enc:', enc || '无');
           } catch (e) {
@@ -3364,7 +3442,7 @@
         let pEnc = course.pEnc;
         if (!pEnc) {
           try {
-            const pEncMap = JSON.parse(localStorage.getItem('chaoxing_course_pEnc') || '{}');
+            const pEncMap = JSON.parse(readAccountStorage('chaoxing_course_pEnc') || '{}');
             pEnc = (pEncMap[course.clazzId] || '').replace(/^["']|["']$/g, ''); // 去除可能的引号
             console.log('[API学习记录]', course.courseName, '从localStorage获取pEnc:', pEnc || '无');
           } catch (e) {
@@ -3781,6 +3859,7 @@
         progressLoadFailed.value = false;
         try {
           const courses = await getAllCourses();
+          assertPageAccount();
           const activeCourses = courses.filter(course => !isCourseIgnored(course));
           console.log(`[课程进度] 获取到课程: ${courses.length} 个，已忽略: ${courses.length - activeCourses.length} 个，待查询: ${activeCourses.length} 个`);
           if (activeCourses.length > 0) {
@@ -3790,6 +3869,7 @@
             // 使用延迟机制逐个请求，避免触发验证码
             const results = [];
             for (let i = 0; i < activeCourses.length; i++) {
+              assertPageAccount();
               const course = activeCourses[i];
               // 运行中若刚被忽略，则跳过尚未发出的进度 API 请求。
               if (isCourseIgnored(course)) {
@@ -3807,6 +3887,7 @@
             }
 
             // 过滤后按完成率从低到高排列；没有有效完成率的课程放在末尾。
+            assertPageAccount();
             courseProgressItems.value = results
               .filter(item => !item.shouldFilter) // 过滤掉标记为需要过滤的课程
               .sort(compareCourseProgress);
@@ -4565,6 +4646,7 @@
       };
 
       const evaluateDeadlineReminders = () => {
+        if (!isPageAccountCurrent()) return;
         if (deadlineReminderEvaluationInProgress) {
           deadlineReminderEvaluationQueued = true;
           return;
@@ -4621,7 +4703,7 @@
         const cacheKey = getCourseActivitiesKey(course);
 
         // 如果已经获取过，直接返回缓存数据
-        if (courseActivitiesCache.value[cacheKey]?.fetched) {
+        if (courseActivitiesCache.value[cacheKey]?.fetched && Date.now() - courseActivitiesCache.value[cacheKey].fetchedAt < 15000) {
           return courseActivitiesCache.value[cacheKey].activities;
         }
 
@@ -4648,7 +4730,7 @@
           // 更新缓存
           courseActivitiesCache.value = {
             ...courseActivitiesCache.value,
-            [cacheKey]: { activities: filteredActivities, loading: false, fetched: true }
+            [cacheKey]: { activities: filteredActivities, loading: false, fetched: getCourseActivityIssues([course]).length === 0, fetchedAt: Date.now() }
           };
 
           return filteredActivities;
@@ -4656,7 +4738,7 @@
           console.error('[悬浮窗] 获取课程活动失败:', error);
           courseActivitiesCache.value = {
             ...courseActivitiesCache.value,
-            [cacheKey]: { activities: [], loading: false, fetched: true }
+            [cacheKey]: { activities: [], loading: false, fetched: false }
           };
           return [];
         }
@@ -4840,8 +4922,7 @@
         scheduleDeadlineReminderEvaluation();
 
         try {
-          const res1 = await fetch('https://mooc1-api.chaoxing.com/exam-ans/exam/phone/examcode');
-          const text1 = await res1.text();
+          const text1 = await fetchTaskPage('https://mooc1-api.chaoxing.com/exam-ans/exam/phone/examcode');
           const parser1 = new DOMParser();
           const doc1 = parser1.parseFromString(text1, 'text/html');
           const exams1 = extractExams(doc1);
@@ -4855,8 +4936,7 @@
         } catch (e) { console.error("Fetch exams failed", e); }
 
         try {
-          const res2 = await fetch(API_EXAM_LIST);
-          const text2 = await res2.text();
+          const text2 = await fetchTaskPage(API_EXAM_LIST);
           const parser2 = new DOMParser();
           const doc2 = parser2.parseFromString(text2, 'text/html');
           const exams2 = extractExamsFromTable(doc2);
@@ -4870,6 +4950,7 @@
         } catch (e) { console.error("Fetch exams from table failed", e); }
 
         // 课程任务由 loadActivitiesData 统一读取；保留已先完成加载的活动，避免并发请求覆盖首页待办。
+        if (!isPageAccountCurrent()) { loading.value.todo = false; return; }
         todoItems.value = [...pendingTasks, ...pendingExams, ...todoItems.value.filter(item => item.isActivity)]
           .sort(compareTodoItemsByDeadline);
 
@@ -4884,8 +4965,7 @@
       const loadHomeworkData = async () => {
         loading.value.homework = true;
         try {
-          const res = await fetch('https://mooc1-api.chaoxing.com/work/stu-work');
-          const text = await res.text();
+          const text = await fetchTaskPage('https://mooc1-api.chaoxing.com/work/stu-work');
           const parser = new DOMParser();
           const doc = parser.parseFromString(text, 'text/html');
           homeworkItems.value = extractTasks(doc);
@@ -4898,8 +4978,7 @@
       const loadExamData = async () => {
         loading.value.exam = true;
         try {
-          const res = await fetch('https://mooc1-api.chaoxing.com/exam-ans/exam/phone/examcode');
-          const text = await res.text();
+          const text = await fetchTaskPage('https://mooc1-api.chaoxing.com/exam-ans/exam/phone/examcode');
           const parser = new DOMParser();
           const doc = parser.parseFromString(text, 'text/html');
           examItems.value = extractExams(doc);
@@ -4926,11 +5005,9 @@
           }
           activitiesLoadIssues.value = getCourseActivityIssues(courses);
           const hasReadIssues = activitiesLoadIssues.value.length > 0;
-          if (!hasReadIssues || !activitiesLoaded.value) {
-            activitiesItems.value = allActivities;
-            // 首页与任务详情共用本次读取结果，避免再为待办重复遍历所有课程。
-            syncActivitiesToTodo(allActivities);
-          }
+          const merged = mergeCourseActivitySnapshot(activitiesItems.value, allActivities, courses, activitiesLoadIssues.value);
+          activitiesItems.value = merged;
+          syncActivitiesToTodo(merged);
           activitiesLoaded.value = true;
           activitiesFetched.value = true;
           if (!hasReadIssues) {
@@ -4946,6 +5023,9 @@
 
       const retryActivitiesData = () => {
         if (loading.value.activities) return;
+        courseListReads.clear();
+        courseActivityReads.clear();
+        taskEngineDetailCache.clear();
         activitiesFetched.value = false;
         activitiesLoadFailed.value = false;
         activitiesLoadIssues.value = [];
