@@ -1,0 +1,14 @@
+{
+  "name": "chaoxing-list-regression",
+  "private": true,
+  "version": "2.6.0-beta.1",
+  "scripts": {
+    "test": "node --check chaoxing-list.user.js && node tests/sync-regression.cjs && node tests/browser-sync.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.60.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
