@@ -1,9 +1,9 @@
 // ==UserScript==
 // @name         学习通作业/考试/任务列表（优化版）
 // @namespace    https://github.com/Cooanyh
-// @version      2.5.1
+// @version      2.6.0-beta.1
 // @author       甜檸Cirtron (lcandy2); Modified by Coren
-// @description  【优化版】支持作业、考试与课程任务快速查看；提供统一设置、截止提醒、任务分类筛选、按课程忽略及任务引擎模块汇总。
+// @description  【优化版】支持作业、考试与课程任务快速查看；提供深浅色主题、KPI概览、全局搜索、作业直达答题页、考试自动整卷预览、轻量/定时同步与配置导入导出。
 // @license      AGPL-3.0-or-later
 // @copyright    lcandy2 All Rights Reserved
 // @copyright    2025, Coren (Modified based on original work)
@@ -16,6 +16,9 @@
 // @match        *://mooc1-api.chaoxing.com/work/stu-work*
 // @match        *://mooc1-api.chaoxing.com/exam-ans/exam/phone/examcode*
 // @match        *://mooc1.chaoxing.com/exam-ans/exam/test/examcode/examlist*
+// @match        *://mooc1.chaoxing.com/exam-ans/exam/test/reVersionTestStartNew*
+// @match        *://mooc2-ans.chaoxing.com/exam-ans/exam/test/reVersionTestStartNew*
+// @match        *://mooc1-api.chaoxing.com/exam-ans/exam/test/reVersionTestStartNew*
 // @require      https://cdn.jsdelivr.net/npm/vue@3.4.27/dist/vue.global.prod.js
 // @require      data:application/javascript,%3Bwindow.Vue%3DVue%3B
 // @require      https://cdn.jsdelivr.net/npm/vuetify@3.6.6/dist/vuetify.min.js
@@ -180,7 +183,9 @@
   const SETTINGS_STORAGE_KEY = 'chaoxing_list_settings_v1';
   const DASHBOARD_CACHE_STORAGE_KEY = 'chaoxing_list_dashboard_cache_v1';
   const DEADLINE_REMINDER_STORAGE_KEY = 'chaoxing_list_deadline_reminders_v1';
+  const SCHEDULED_SYNC_LOG_KEY = 'chaoxing_list_scheduled_sync_log_v1';
   const DASHBOARD_CACHE_TTL = 5 * 60 * 1000;
+  const LIGHT_REFRESH_MIN_INTERVAL = 2 * 60 * 1000;
   const DEADLINE_REMINDER_CHECK_INTERVAL = 30 * 1000;
   const DEADLINE_REMINDER_THRESHOLDS = Object.freeze([
     { key: '12h', label: '12 小时', milliseconds: 12 * 60 * 60 * 1000 },
@@ -189,6 +194,7 @@
     { key: '30m', label: '30 分钟', milliseconds: 30 * 60 * 1000 }
   ]);
   const COURSE_IGNORE_PREFIX = 'course__';
+  const PRESET_SYNC_TIMES = Object.freeze(['07:00', '08:00', '12:00', '18:00', '21:00', '22:00']);
   const DEFAULT_SETTINGS = Object.freeze({
     ignoreEnabled: false,
     showOtherTasks: false,
@@ -198,17 +204,100 @@
     shortTermCacheEnabled: false,
     dynamicIgnoreRules: { homework: false, exam: false, activities: false, progress: false },
     settingsHintSeen: false,
-    courseIgnoreHintSeen: false
+    courseIgnoreHintSeen: false,
+    themeMode: 'system',
+    directHomeworkJumpEnabled: true,
+    examAutoFullPreviewEnabled: true,
+    lightRefreshEnabled: true,
+    scheduledSyncEnabled: false,
+    scheduledSyncTimes: ['08:00', '12:00', '18:00', '21:00']
   });
   const CORE_TASK_TYPES = new Set(['作业', '视频/任务点', 'AI实践', '任务引擎', '分组讨论', '分组任务', '测验', '随堂练习', '考试']);
   const OTHER_TASK_TYPES = ['签到', '问卷', '抢答', '通知', '投票', '直播', '评分', '拍照', '笔记', '其他任务'];
 
   const getSettings = () => {
     try {
-      return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY) || '{}') };
-    } catch { return { ...DEFAULT_SETTINGS }; }
+      const parsed = JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY) || '{}');
+      return {
+        ...DEFAULT_SETTINGS,
+        ...parsed,
+        scheduledSyncTimes: Array.isArray(parsed?.scheduledSyncTimes) && parsed.scheduledSyncTimes.length
+          ? parsed.scheduledSyncTimes
+          : [...DEFAULT_SETTINGS.scheduledSyncTimes]
+      };
+    } catch {
+      return { ...DEFAULT_SETTINGS, scheduledSyncTimes: [...DEFAULT_SETTINGS.scheduledSyncTimes] };
+    }
   };
   const saveSettings = (settings) => localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ ...DEFAULT_SETTINGS, ...settings }));
+
+  let vuetifyInstance = null;
+  const resolveThemeMode = (mode = getSettings().themeMode) => {
+    if (mode === 'dark' || mode === 'light') return mode;
+    return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  };
+  const applyThemeMode = (mode = getSettings().themeMode) => {
+    const resolved = resolveThemeMode(mode);
+    document.documentElement.setAttribute('data-cx-theme', resolved);
+    if (vuetifyInstance?.theme?.global?.name) {
+      vuetifyInstance.theme.global.name.value = resolved;
+    }
+    return resolved;
+  };
+  const getScheduledSyncLog = () => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(SCHEDULED_SYNC_LOG_KEY) || '{}');
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch { return {}; }
+  };
+  const saveScheduledSyncLog = (log) => {
+    try { localStorage.setItem(SCHEDULED_SYNC_LOG_KEY, JSON.stringify(log)); } catch {}
+  };
+  const isScheduledSyncDueNow = (settings) => {
+    if (!settings?.scheduledSyncEnabled) return null;
+    const times = Array.isArray(settings.scheduledSyncTimes) && settings.scheduledSyncTimes.length
+      ? [...settings.scheduledSyncTimes].sort()
+      : [...DEFAULT_SETTINGS.scheduledSyncTimes];
+    const now = new Date();
+    const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const nowHHmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const log = getScheduledSyncLog();
+    const triggeredToday = Array.isArray(log[todayKey]) ? log[todayKey] : [];
+    const dueSlots = times.filter(t => /^\d{2}:\d{2}$/.test(t) && t <= nowHHmm && !triggeredToday.includes(t));
+    if (!dueSlots.length) return null;
+    return { todayKey, dueSlots, triggeredToday };
+  };
+  const markScheduledSyncTriggered = (todayKey, dueSlots, triggeredToday) => {
+    const next = Array.from(new Set([...(triggeredToday || []), ...(dueSlots || [])])).sort();
+    saveScheduledSyncLog({ [todayKey]: next });
+  };
+  const exportScriptConfigJson = () => {
+    let ignoredItems = {};
+    try { ignoredItems = JSON.parse(localStorage.getItem(IGNORE_STORAGE_KEY) || '{}'); } catch {}
+    return JSON.stringify({
+      schema: 'chaoxing-list-config-v1',
+      exportedAt: new Date().toISOString(),
+      settings: getSettings(),
+      ignoredItems,
+      progressEnabled: isProgressEnabled(),
+      progressDelay: getProgressDelay()
+    }, null, 2);
+  };
+  const importScriptConfigJson = (rawText) => {
+    const parsed = JSON.parse(String(rawText || '').trim());
+    if (!parsed || typeof parsed !== 'object' || (!parsed.settings && !parsed.ignoredItems)) {
+      throw new Error('无效的配置 JSON 格式');
+    }
+    if (parsed.settings && typeof parsed.settings === 'object') {
+      saveSettings({ ...getSettings(), ...parsed.settings });
+    }
+    if (parsed.ignoredItems && typeof parsed.ignoredItems === 'object' && !Array.isArray(parsed.ignoredItems)) {
+      localStorage.setItem(IGNORE_STORAGE_KEY, JSON.stringify(parsed.ignoredItems));
+    }
+    if (typeof parsed.progressEnabled === 'boolean') setProgressEnabled(parsed.progressEnabled);
+    if (parsed.progressDelay !== undefined) setProgressDelay(parsed.progressDelay);
+    return getSettings();
+  };
   const getDeadlineReminderState = () => {
     try {
       const stored = JSON.parse(localStorage.getItem(DEADLINE_REMINDER_STORAGE_KEY) || '{}');
@@ -417,6 +506,9 @@
     }
     if (url.includes("i.mooc.chaoxing.com/space/index") || url.includes("i.mooc.chaoxing.com/settings")) {
       return "legacyHome";
+    }
+    if (url.includes("/exam-ans/exam/test/reVersionTestStartNew")) {
+      return "exam_take";
     }
     // 课程章节页面检测
     if (url.includes("mooc2-ans.chaoxing.com/mooc2-ans/mycourse/studentcourse") ||
@@ -1708,6 +1800,218 @@
   const API_VISIT_COURSE = "https://mooc1.chaoxing.com/visit/stucoursemiddle?ismooc2=1";
   const API_EXAM_LIST = "https://mooc1.chaoxing.com/exam-ans/exam/test/examcode/examlist?edition=1&nohead=0&fid=";
   const API_OPEN_EXAM = "https://mooc1-api.chaoxing.com/exam-ans/exam/test/examcode/examnotes";
+
+  const workEncCache = new Map();
+  const gmRequestHtml = (url, referer = '') => new Promise((resolve) => {
+    if (typeof GM_xmlhttpRequest === 'function') {
+      try {
+        GM_xmlhttpRequest({
+          method: 'GET',
+          url,
+          headers: referer ? { Referer: referer } : undefined,
+          timeout: 12000,
+          onload: (res) => resolve({
+            ok: res.status >= 200 && res.status < 300,
+            finalUrl: res.finalUrl || url,
+            text: res.responseText || ''
+          }),
+          onerror: () => resolve({ ok: false, finalUrl: url, text: '' }),
+          ontimeout: () => resolve({ ok: false, finalUrl: url, text: '' })
+        });
+        return;
+      } catch {}
+    }
+    fetch(url, { credentials: 'include' })
+      .then(async (res) => ({ ok: res.ok, finalUrl: res.url || url, text: await res.text() }))
+      .catch(() => ({ ok: false, finalUrl: url, text: '' }))
+      .then(resolve);
+  });
+
+  const normalizeChaoxingUrl = (rawUrl, baseUrl = 'https://mooc1.chaoxing.com') => {
+    if (!rawUrl) return '';
+    try {
+      return new URL(String(rawUrl).replace(/&amp;/g, '&'), baseUrl).href;
+    } catch {
+      return String(rawUrl);
+    }
+  };
+
+  const resolveDirectHomeworkUrl = async (item, fallbackUrl) => {
+    const courseId = String(item?.courseId || '').trim();
+    const classId = String(item?.clazzId || item?.classId || '').trim();
+    if (!courseId || !classId) return fallbackUrl;
+    const cacheKey = `${courseId}_${classId}`;
+    try {
+      let cached = workEncCache.get(cacheKey) || {};
+      let { stuenc = '', workEnc = '', directFrameSrc = '', finalStuUrl = '' } = cached;
+      const middleUrl = `https://mooc1.chaoxing.com/visit/stucoursemiddle?ismooc2=1&courseid=${encodeURIComponent(courseId)}&clazzid=${encodeURIComponent(classId)}&pageHeader=8`;
+
+      if (!workEnc && !directFrameSrc) {
+        const middleRes = await gmRequestHtml(middleUrl);
+        finalStuUrl = middleRes.finalUrl || middleUrl;
+        const middleHtml = middleRes.text || '';
+        const frameMatch = middleHtml.match(/<iframe[^>]+src=["']([^"']*\/work\/[^"']+)["']/i);
+        if (frameMatch?.[1]) {
+          directFrameSrc = normalizeChaoxingUrl(frameMatch[1], 'https://mooc1.chaoxing.com');
+        }
+        try {
+          stuenc = new URL(finalStuUrl).searchParams.get('enc') || '';
+        } catch {}
+        const workEncMatch = middleHtml.match(/workEnc["']?\s*[:=]\s*["']([a-zA-Z0-9]+)["']/i)
+          || middleHtml.match(/[?&]enc=([a-zA-Z0-9]{16,})/i);
+        workEnc = workEncMatch?.[1] || '';
+
+        if (!workEnc && !directFrameSrc) {
+          const stuRes = await gmRequestHtml(finalStuUrl, middleUrl);
+          const stuHtml = stuRes.text || '';
+          if (!stuenc && stuRes.finalUrl) {
+            try { stuenc = new URL(stuRes.finalUrl).searchParams.get('enc') || ''; } catch {}
+          }
+          const m2 = stuHtml.match(/workEnc["']?\s*[:=]\s*["']([a-zA-Z0-9]+)["']/i)
+            || stuHtml.match(/[?&]enc=([a-zA-Z0-9]{16,})/i);
+          workEnc = m2?.[1] || '';
+        }
+        if (workEnc || directFrameSrc) {
+          workEncCache.set(cacheKey, { stuenc, workEnc, directFrameSrc, finalStuUrl });
+        }
+      }
+
+      if (!directFrameSrc && !workEnc) return fallbackUrl;
+      const workListUrl = directFrameSrc
+        || `https://mooc1.chaoxing.com/mooc2/work/list?courseId=${encodeURIComponent(courseId)}&classId=${encodeURIComponent(classId)}&ut=s${stuenc ? `&stuenc=${encodeURIComponent(stuenc)}` : ''}&enc=${encodeURIComponent(workEnc)}`;
+      let workRes = await gmRequestHtml(workListUrl, finalStuUrl || middleUrl);
+      if (!workRes.ok || !workRes.text) {
+        const altUrl = `https://mooc2-ans.chaoxing.com/mooc2/work/list?courseId=${encodeURIComponent(courseId)}&classId=${encodeURIComponent(classId)}&ut=s${stuenc ? `&stuenc=${encodeURIComponent(stuenc)}` : ''}&enc=${encodeURIComponent(workEnc)}`;
+        workRes = await gmRequestHtml(altUrl, finalStuUrl || middleUrl);
+      }
+      if (workRes.finalUrl && (/dowork/i.test(workRes.finalUrl) || /\/work\/view/i.test(workRes.finalUrl))) {
+        return workRes.finalUrl;
+      }
+      if (!workRes.text) return fallbackUrl;
+
+      const doc = new DOMParser().parseFromString(workRes.text, 'text/html');
+      const workId = String(item?.workId || '').trim();
+      const targetTitle = String(item?.title || '').replace(/\s+/g, '').trim();
+      const items = doc.querySelectorAll('li, .bottomList ul li, .work-list li');
+      for (const li of items) {
+        const candidateUrl = li.getAttribute('data')
+          || li.querySelector('[data]')?.getAttribute('data')
+          || li.querySelector('a[href*="work"], a[href*="doHomeWork"]')?.getAttribute('href')
+          || '';
+        if (!candidateUrl || (!/work/i.test(candidateUrl) && !/doHomeWork/i.test(candidateUrl))) continue;
+        const cleanText = (li.textContent || '').replace(/\s+/g, '').trim();
+        const matchById = workId && /^\d+$/.test(workId) && candidateUrl.includes(workId);
+        const matchByTitle = targetTitle && cleanText.includes(targetTitle);
+        if (matchById || matchByTitle) {
+          return normalizeChaoxingUrl(candidateUrl, 'https://mooc1.chaoxing.com');
+        }
+      }
+    } catch (err) {
+      console.warn('[作业直达] 解析直达链接失败，回退课程页:', err);
+    }
+    return fallbackUrl;
+  };
+
+  const tryOpenExamFullPreview = () => {
+    const href = window.location?.href || '';
+    if (href.includes('ispreview=1') || href.includes('examPreview') || href.includes('topreview')) {
+      return 'already_full';
+    }
+    const docs = [document];
+    try {
+      document.querySelectorAll('iframe').forEach((frame) => {
+        try { if (frame.contentDocument) docs.push(frame.contentDocument); } catch {}
+      });
+    } catch {}
+    let visibleLeafCount = 0;
+    for (const doc of docs) {
+      const raw = doc.querySelectorAll('.questionLi, .TiMu');
+      for (const el of raw) {
+        if (el.querySelector('.questionLi, .TiMu')) continue;
+        if ((el.innerText || '').trim().length > 0 && el.offsetHeight > 0) visibleLeafCount++;
+      }
+    }
+    if (visibleLeafCount > 1) return 'already_full';
+
+    const triggerClick = (el) => {
+      if (!el) return false;
+      if (el.getAttribute?.('target') === '_blank') el.removeAttribute('target');
+      el.click();
+      return true;
+    };
+    const cleanTxt = (el) => (el?.innerText || el?.textContent || '').replace(/\s+/g, '').trim();
+    const isPreviewText = (txt) => txt === '整卷预览' || txt === '预览整卷' || txt === '显示全部题目' || txt === '全部题目'
+      || (txt.includes('整卷预览') && txt.length <= 10);
+
+    for (const doc of docs) {
+      const actionEls = doc.querySelectorAll('a, button, input[type="button"]');
+      for (const c of actionEls) {
+        if (c.offsetParent === null) continue;
+        const onclickStr = `${c.getAttribute('onclick') || ''} ${c.getAttribute('href') || ''}`;
+        const txt = cleanTxt(c) || String(c.value || '').replace(/\s+/g, '').trim();
+        if (/topreview|examPreview|previewPaper|preview/i.test(onclickStr) && (txt.includes('整卷') || txt.includes('预览'))) {
+          if (triggerClick(c)) return 'clicked';
+        }
+      }
+      for (const c of actionEls) {
+        if (c.offsetParent === null) continue;
+        const txt = cleanTxt(c) || String(c.value || '').replace(/\s+/g, '').trim();
+        if (isPreviewText(txt) && triggerClick(c)) return 'clicked';
+      }
+    }
+    for (const doc of docs) {
+      const containers = doc.querySelectorAll('span, li, div');
+      for (const c of containers) {
+        if (c.offsetParent === null) continue;
+        const txt = cleanTxt(c);
+        if (!isPreviewText(txt)) continue;
+        const hasChildMatch = Array.from(c.children || []).some((ch) => {
+          const cTxt = cleanTxt(ch);
+          return cTxt.includes('整卷预览') || cTxt.includes('全部题目') || cTxt.includes('预览整卷');
+        });
+        if (hasChildMatch) continue;
+        const target = c.querySelector('a, button') || c.closest?.('[onclick], a, button') || c;
+        if (triggerClick(target)) return 'clicked';
+      }
+    }
+    try {
+      if (typeof window.topreview === 'function') {
+        window.topreview();
+        return 'clicked';
+      }
+    } catch {}
+    return 'not_found';
+  };
+
+  const showExamPreviewToast = (msg) => {
+    if (!document.body) return;
+    const old = document.getElementById('cx-exam-preview-toast');
+    if (old) old.remove();
+    const el = document.createElement('div');
+    el.id = 'cx-exam-preview-toast';
+    el.textContent = msg;
+    el.style.cssText = 'position:fixed;right:20px;bottom:20px;z-index:999999;padding:8px 14px;border-radius:10px;background:rgba(15,23,42,.88);color:#fff;font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.22);pointer-events:none;transition:opacity .25s ease;';
+    document.body.appendChild(el);
+    setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 260); }, 2800);
+  };
+
+  const startExamAutoFullPreview = () => {
+    if (!getSettings().examAutoFullPreviewEnabled) return;
+    const delays = [400, 1500, 3000];
+    let done = false;
+    delays.forEach((ms) => {
+      setTimeout(() => {
+        if (done) return;
+        const result = tryOpenExamFullPreview();
+        if (result === 'clicked') {
+          done = true;
+          showExamPreviewToast('✓ 已自动切换至整卷预览');
+        } else if (result === 'already_full') {
+          done = true;
+        }
+      }, ms);
+    });
+  };
   const DASHBOARD_STYLESHEETS = [
     {
       name: 'Vuetify',
@@ -3858,6 +4162,14 @@
       ];
       const settingsToast = vue.ref('');
       let settingsToastTimer = null;
+      const searchQuery = vue.ref('');
+      const detailSegment = vue.ref('all');
+      const lightRefreshing = vue.ref(false);
+      let lastLightRefreshAt = 0;
+      const showConfigTransferDialog = vue.ref(false);
+      const configTransferMode = vue.ref('export');
+      const configTransferText = vue.ref('');
+      const customSyncTimeInput = vue.ref('');
 
       const notifySettingsSaved = (message = '设置已保存，已实时应用') => {
         settingsToast.value = message;
@@ -3869,7 +4181,85 @@
         settings.value = { ...settings.value, [key]: value };
         saveSettings(settings.value);
         settingsVersion.value++;
+        if (key === 'themeMode') applyThemeMode(value);
         if (key === 'deadlineReminderEnabled' || key === 'deadlineBrowserNotificationEnabled') evaluateDeadlineReminders();
+      };
+
+      const getThemeModeLabel = (mode = settings.value.themeMode) => {
+        if (mode === 'dark') return '🌙 深色';
+        if (mode === 'light') return '☀️ 浅色';
+        return '🌗 跟随系统';
+      };
+
+      const cycleThemeMode = () => {
+        const order = ['system', 'light', 'dark'];
+        const current = settings.value.themeMode || 'system';
+        const next = order[(order.indexOf(current) + 1) % order.length];
+        updateSetting('themeMode', next);
+      };
+
+      const toggleScheduledSyncTime = (timeStr) => {
+        const current = Array.isArray(settings.value.scheduledSyncTimes) ? [...settings.value.scheduledSyncTimes] : [...DEFAULT_SETTINGS.scheduledSyncTimes];
+        if (current.includes(timeStr)) {
+          if (current.length <= 1) return;
+          updateSetting('scheduledSyncTimes', current.filter(t => t !== timeStr));
+        } else {
+          updateSetting('scheduledSyncTimes', [...current, timeStr].sort());
+        }
+      };
+
+      const addCustomScheduledSyncTime = () => {
+        const val = String(customSyncTimeInput.value || '').trim();
+        if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(val)) {
+          notifySettingsSaved('请输入 24 小时制 HH:mm（例如 09:30）');
+          return;
+        }
+        const current = Array.isArray(settings.value.scheduledSyncTimes) ? settings.value.scheduledSyncTimes : [];
+        if (!current.includes(val)) {
+          updateSetting('scheduledSyncTimes', [...current, val].sort());
+        }
+        customSyncTimeInput.value = '';
+        notifySettingsSaved(`已添加定时同步时间 ${val}`);
+      };
+
+      const openConfigExportDialog = () => {
+        configTransferMode.value = 'export';
+        configTransferText.value = exportScriptConfigJson();
+        showConfigTransferDialog.value = true;
+      };
+
+      const openConfigImportDialog = () => {
+        configTransferMode.value = 'import';
+        configTransferText.value = '';
+        showConfigTransferDialog.value = true;
+      };
+
+      const copyExportedConfig = async () => {
+        try {
+          if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(configTransferText.value);
+            notifySettingsSaved('配置 JSON 已复制到剪贴板');
+          } else {
+            notifySettingsSaved('请手动全选复制文本框中的 JSON');
+          }
+        } catch {
+          notifySettingsSaved('复制失败，请手动全选复制');
+        }
+      };
+
+      const applyImportedConfig = () => {
+        try {
+          const next = importScriptConfigJson(configTransferText.value);
+          settings.value = next;
+          progressDelay.value = getProgressDelay();
+          ignoredVersion.value++;
+          settingsVersion.value++;
+          applyThemeMode(next.themeMode);
+          showConfigTransferDialog.value = false;
+          notifySettingsSaved('配置已导入并实时生效');
+        } catch (err) {
+          notifySettingsSaved(`导入失败：${err?.message || 'JSON 格式错误'}`);
+        }
       };
       const updateProgressDelay = (value) => {
         progressDelay.value = setProgressDelay(value);
@@ -4059,10 +4449,17 @@
         ignoredVersion.value++;
       };
 
+      const matchesSearchQuery = (item) => {
+        const q = String(searchQuery.value || '').trim().toLowerCase();
+        if (!q) return true;
+        const fields = [item?.title, item?.course, item?.courseName, item?.type].filter(Boolean);
+        return fields.some(f => String(f).toLowerCase().includes(q));
+      };
+
       // 过滤已忽略项的计算属性（传入对应板块的 sectionType）
       const filteredTodoItems = vue.computed(() => {
         ignoredVersion.value; // 触发依赖
-        return todoItems.value.filter(item => shouldDisplayItem({ ...item, _sectionType: 'todo' }));
+        return todoItems.value.filter(item => shouldDisplayItem({ ...item, _sectionType: 'todo' }) && matchesSearchQuery(item));
       });
       const isRoutedToHomework = (item) => item.type === 'AI实践'
         || (item.taskEnginePlan && item.type === '作业');
@@ -4071,23 +4468,23 @@
         ignoredVersion.value;
         const routedItems = activitiesItems.value.filter(isRoutedToHomework);
         return [...homeworkItems.value, ...routedItems]
-          .filter(item => shouldDisplayItem({ ...item, _sectionType: 'homework' }));
+          .filter(item => shouldDisplayItem({ ...item, _sectionType: 'homework' }) && matchesSearchQuery(item));
       });
       const filteredExamItems = vue.computed(() => {
         ignoredVersion.value;
         const routedItems = activitiesItems.value.filter(isRoutedToExam);
         return [...examItems.value, ...routedItems]
-          .filter(item => shouldDisplayItem({ ...item, _sectionType: 'exam' }));
+          .filter(item => shouldDisplayItem({ ...item, _sectionType: 'exam' }) && matchesSearchQuery(item));
       });
       const filteredActivitiesItems = vue.computed(() => {
         ignoredVersion.value;
         return activitiesItems.value
           .filter(item => !isRoutedToHomework(item) && !isRoutedToExam(item))
-          .filter(item => shouldDisplayItem({ ...item, _sectionType: 'activities' }));
+          .filter(item => shouldDisplayItem({ ...item, _sectionType: 'activities' }) && matchesSearchQuery(item));
       });
       const filteredCourseProgressItems = vue.computed(() => {
         ignoredVersion.value;
-        return courseProgressItems.value.filter(item => shouldDisplayItem({ ...item, _sectionType: 'progress' }));
+        return courseProgressItems.value.filter(item => shouldDisplayItem({ ...item, _sectionType: 'progress' }) && matchesSearchQuery(item));
       });
       const deadlineReminderItems = vue.ref([]);
       const deadlineReminderBannerItems = vue.ref([]);
@@ -4356,11 +4753,10 @@
       };
 
       const openDeadlineReminderTask = (alert) => {
-        const link = getTodoLink(alert.item);
-        if (link && link !== '#') {
-          window.open(link, '_blank', 'noopener');
-          acknowledgeDeadlineReminderTask(alert.taskKey);
-        }
+        if (!alert?.item) return;
+        const sectionType = alert.source === 'homework' ? 'homework' : (alert.source === 'exam' ? 'exam' : 'todo');
+        openTaskLink(alert.item, sectionType);
+        acknowledgeDeadlineReminderTask(alert.taskKey);
       };
 
       const requestDeadlineBrowserNotifications = async () => {
@@ -4954,8 +5350,21 @@
       };
 
       // 链接生成函数
+      const buildQuizDirectLink = (item) => {
+        const classId = item.clazzId || item.classId;
+        if (!item.isActivity || !item.activeId || String(item.activeId).startsWith('task-engine')) return '';
+        const isQuizType = item.activeType === 42 || item.activeType === 23 || item.type === '随堂练习';
+        if (!isQuizType || !item.courseId || !classId) return '';
+        if (item.finished || item.status === '已结束') {
+          return `https://mobilelearn.chaoxing.com/page/quiz/stu/quizStudentQuestion?activeId=${encodeURIComponent(item.activeId)}&classId=${encodeURIComponent(classId)}&courseId=${encodeURIComponent(item.courseId)}&returnType=0&viewType=1&timetable=0`;
+        }
+        return `https://mobilelearn.chaoxing.com/page/quiz/stu/answerQuestion2?courseId=${encodeURIComponent(item.courseId)}&classId=${encodeURIComponent(classId)}&activeId=${encodeURIComponent(item.activeId)}&timetable=0`;
+      };
+
       const getTodoLink = (item) => {
         if (item.isActivity) {
+          const quizLink = buildQuizDirectLink(item);
+          if (quizLink) return quizLink;
           if (item.taskLink) return item.taskLink;
           const url = new URL(API_VISIT_COURSE);
           url.searchParams.append("courseid", item.courseId);
@@ -4996,11 +5405,52 @@
       };
 
       const getActivityLink = (item) => {
+        const quizLink = buildQuizDirectLink(item);
+        if (quizLink) return quizLink;
         if (item.taskLink) return item.taskLink;
         const url = new URL(API_VISIT_COURSE);
         url.searchParams.append("courseid", item.courseId);
         url.searchParams.append("clazzid", item.clazzId);
         return url.href;
+      };
+
+      const resolvingTaskKey = vue.ref('');
+      const getResolvingKey = (item, section = 'task') => `${section}_${getItemKey(item, section)}`;
+      const openTaskLink = async (item, sectionType) => {
+        const fallbackUrl = sectionType === 'todo'
+          ? getTodoLink(item)
+          : sectionType === 'homework'
+            ? getHomeworkLink(item)
+            : sectionType === 'exam'
+              ? getExamLink(item)
+              : getActivityLink(item);
+        const isHomeworkDirect = !item?.isActivity
+          && (sectionType === 'homework' || (sectionType === 'todo' && item?.type === '作业'))
+          && settings.value.directHomeworkJumpEnabled;
+        if (!isHomeworkDirect) {
+          if (fallbackUrl && fallbackUrl !== '#') window.open(fallbackUrl, '_blank', 'noopener');
+          return;
+        }
+        const taskKey = getResolvingKey(item, sectionType);
+        if (resolvingTaskKey.value) return;
+        resolvingTaskKey.value = taskKey;
+        const popupWin = window.open('about:blank', '_blank');
+        try {
+          const directUrl = await resolveDirectHomeworkUrl(item, fallbackUrl);
+          if (popupWin && !popupWin.closed) {
+            popupWin.location.href = directUrl;
+          } else {
+            window.open(directUrl, '_blank', 'noopener');
+          }
+        } catch {
+          if (popupWin && !popupWin.closed) {
+            popupWin.location.href = fallbackUrl;
+          } else {
+            window.open(fallbackUrl, '_blank', 'noopener');
+          }
+        } finally {
+          resolvingTaskKey.value = '';
+        }
       };
 
       const getHomeworkStatus = (item) => item.isActivity
@@ -5224,8 +5674,112 @@
                 vue.createVNode('small', null, settings.value.shortTermCacheEnabled ? '已开启，缓存内容会标记并后台更新' : '已关闭，每次直接读取最新数据')
               ])
             ])
+          ]),
+          vue.createVNode('div', { class: 'settings-group-heading settings-group-heading-spaced' }, [
+            vue.createVNode('h3', null, '外观与直达体验'),
+            vue.createVNode('p', null, '来自学伴（StudyMate）反哺的深浅色主题、直达答题页与定时同步能力。')
+          ]),
+          vue.createVNode('section', { class: 'settings-section', style: 'margin-top:24px;' }, [
+            vue.createVNode('h3', { style: 'margin:0 0 8px;' }, '主题外观'),
+            vue.createVNode('p', { style: 'margin:0 0 12px;color:#64748b;' }, '支持浅色、深色以及跟随浏览器/系统偏好自动切换。'),
+            vue.createVNode('div', { class: 'cx-segmented-control' }, [
+              { key: 'system', label: '🌗 跟随系统' },
+              { key: 'light', label: '☀️ 浅色' },
+              { key: 'dark', label: '🌙 深色' }
+            ].map(opt => vue.createVNode('button', {
+              type: 'button',
+              class: `cx-segment-btn ${(settings.value.themeMode || 'system') === opt.key ? 'active' : ''}`,
+              onClick: () => updateSetting('themeMode', opt.key)
+            }, opt.label)))
+          ]),
+          vue.createVNode('section', { class: 'settings-section', style: 'margin-top:24px;' }, [
+            vue.createVNode('h3', { style: 'margin:0 0 8px;' }, '直达与考试体验'),
+            vue.createVNode('label', { class: 'settings-toggle-row' }, [
+              vue.createVNode('input', { class: 'settings-toggle-input', type: 'checkbox', checked: settings.value.directHomeworkJumpEnabled, 'aria-label': '作业直达答题页', onChange: e => updateSetting('directHomeworkJumpEnabled', e.target.checked) }),
+              vue.createVNode('span', { class: 'settings-toggle-track', 'aria-hidden': 'true' }, [vue.createVNode('span', { class: 'settings-toggle-knob' })]),
+              vue.createVNode('span', { class: 'settings-toggle-copy' }, [
+                vue.createVNode('strong', null, '作业直达答题页'),
+                vue.createVNode('small', null, settings.value.directHomeworkJumpEnabled ? '点击作业直接解析并打开做题/查看页（失败自动回退课程页）' : '已关闭，点击作业打开课程作业中转页')
+              ])
+            ]),
+            vue.createVNode('label', { class: 'settings-toggle-row', style: 'margin-top:10px;' }, [
+              vue.createVNode('input', { class: 'settings-toggle-input', type: 'checkbox', checked: settings.value.examAutoFullPreviewEnabled, 'aria-label': '考试自动整卷预览', onChange: e => updateSetting('examAutoFullPreviewEnabled', e.target.checked) }),
+              vue.createVNode('span', { class: 'settings-toggle-track', 'aria-hidden': 'true' }, [vue.createVNode('span', { class: 'settings-toggle-knob' })]),
+              vue.createVNode('span', { class: 'settings-toggle-copy' }, [
+                vue.createVNode('strong', null, '考试自动切换「整卷预览」'),
+                vue.createVNode('small', null, settings.value.examAutoFullPreviewEnabled ? '进入考试答题页后自动尝试切换整卷预览' : '已关闭，保持考试页面默认分页视图')
+              ])
+            ])
+          ]),
+          vue.createVNode('section', { class: 'settings-section', style: 'margin-top:24px;' }, [
+            vue.createVNode('h3', { style: 'margin:0 0 8px;' }, '轻量刷新与定时同步'),
+            vue.createVNode('label', { class: 'settings-toggle-row' }, [
+              vue.createVNode('input', { class: 'settings-toggle-input', type: 'checkbox', checked: settings.value.lightRefreshEnabled, 'aria-label': '切回标签页轻量刷新', onChange: e => updateSetting('lightRefreshEnabled', e.target.checked) }),
+              vue.createVNode('span', { class: 'settings-toggle-track', 'aria-hidden': 'true' }, [vue.createVNode('span', { class: 'settings-toggle-knob' })]),
+              vue.createVNode('span', { class: 'settings-toggle-copy' }, [
+                vue.createVNode('strong', null, '切回标签页自动轻量刷新（2 分钟防抖）'),
+                vue.createVNode('small', null, settings.value.lightRefreshEnabled ? '切回仪表盘标签页时仅静默刷新作业与考试，降低风控风险' : '已关闭，仅手动刷新')
+              ])
+            ]),
+            vue.createVNode('label', { class: 'settings-toggle-row', style: 'margin-top:10px;' }, [
+              vue.createVNode('input', { class: 'settings-toggle-input', type: 'checkbox', checked: settings.value.scheduledSyncEnabled, 'aria-label': '每日定时自动同步', onChange: e => updateSetting('scheduledSyncEnabled', e.target.checked) }),
+              vue.createVNode('span', { class: 'settings-toggle-track', 'aria-hidden': 'true' }, [vue.createVNode('span', { class: 'settings-toggle-knob' })]),
+              vue.createVNode('span', { class: 'settings-toggle-copy' }, [
+                vue.createVNode('strong', null, '每日定时自动同步'),
+                vue.createVNode('small', null, settings.value.scheduledSyncEnabled ? `已开启：${(settings.value.scheduledSyncTimes || []).join('、')}` : '已关闭，不按时间点自动全量同步')
+              ])
+            ]),
+            settings.value.scheduledSyncEnabled ? vue.createVNode('div', { class: 'cx-sync-times-box' }, [
+              vue.createVNode('div', { class: 'cx-sync-chips' },
+                Array.from(new Set([...PRESET_SYNC_TIMES, ...(settings.value.scheduledSyncTimes || [])])).sort().map(timeStr => {
+                  const active = (settings.value.scheduledSyncTimes || []).includes(timeStr);
+                  return vue.createVNode('button', {
+                    type: 'button',
+                    class: `cx-time-chip ${active ? 'active' : ''}`,
+                    onClick: () => toggleScheduledSyncTime(timeStr)
+                  }, timeStr);
+                })
+              ),
+              vue.createVNode('div', { class: 'cx-sync-custom-row' }, [
+                vue.createVNode('input', {
+                  type: 'text',
+                  class: 'cx-sync-input',
+                  placeholder: '自定义 HH:mm（如 09:30）',
+                  value: customSyncTimeInput.value,
+                  onInput: e => { customSyncTimeInput.value = e.target.value; }
+                }),
+                vue.createVNode('button', { type: 'button', class: 'external-link-btn', onClick: addCustomScheduledSyncTime }, '添加时间')
+              ])
+            ]) : null
+          ]),
+          vue.createVNode('section', { class: 'settings-section', style: 'margin-top:24px;' }, [
+            vue.createVNode('h3', { style: 'margin:0 0 8px;' }, '配置备份与跨端迁移'),
+            vue.createVNode('p', { style: 'margin:0 0 12px;color:#64748b;' }, '导出或导入忽略课程列表、过滤规则与全部脚本设置（JSON）。'),
+            vue.createVNode('div', { style: 'display:flex;gap:10px;flex-wrap:wrap;' }, [
+              vue.createVNode('button', { type: 'button', class: 'external-link-btn', onClick: openConfigExportDialog }, '📤 导出配置 JSON'),
+              vue.createVNode('button', { type: 'button', class: 'external-link-btn', onClick: openConfigImportDialog }, '📥 导入配置 JSON')
+            ])
           ])
         ]),
+        showConfigTransferDialog.value ? vue.createVNode('div', { class: 'confirm-overlay', onClick: () => { showConfigTransferDialog.value = false; } }, [
+          vue.createVNode('div', { class: 'confirm-dialog', style: 'max-width:560px;width:92%;', onClick: e => e.stopPropagation() }, [
+            vue.createVNode('div', { class: 'confirm-title' }, configTransferMode.value === 'export' ? '导出配置 JSON' : '导入配置 JSON'),
+            vue.createVNode('div', { class: 'confirm-hint', style: 'margin-bottom:10px;' }, configTransferMode.value === 'export' ? '可复制以下内容备份或同步到其他设备。' : '粘贴之前导出的配置 JSON，将覆盖当前设置与忽略列表。'),
+            vue.createVNode('textarea', {
+              class: 'cx-config-textarea',
+              readonly: configTransferMode.value === 'export',
+              value: configTransferText.value,
+              placeholder: '在此粘贴配置 JSON...',
+              onInput: e => { configTransferText.value = e.target.value; }
+            }),
+            vue.createVNode('div', { class: 'confirm-actions' }, [
+              vue.createVNode('button', { class: 'confirm-cancel-btn', onClick: () => { showConfigTransferDialog.value = false; } }, '关闭'),
+              configTransferMode.value === 'export'
+                ? vue.createVNode('button', { class: 'confirm-ok-btn', onClick: copyExportedConfig }, '复制 JSON')
+                : vue.createVNode('button', { class: 'confirm-ok-btn', onClick: applyImportedConfig }, '确认导入')
+            ])
+          ])
+        ]) : null,
         showCourseIgnoreDialog.value ? vue.createVNode('div', { class: 'confirm-overlay', onClick: () => { showCourseIgnoreDialog.value = false; } }, [
           vue.createVNode('div', { class: 'confirm-dialog course-ignore-dialog', onClick: e => e.stopPropagation() }, [
             vue.createVNode('div', { class: 'confirm-title' }, '选择要忽略的课程'),
@@ -5325,26 +5879,62 @@
         if (url) window.location.href = url;
       };
 
+      const refreshLightTasks = async (isManual = false) => {
+        if (lightRefreshing.value) return;
+        const now = Date.now();
+        if (!isManual && now - lastLightRefreshAt < LIGHT_REFRESH_MIN_INTERVAL) return;
+        lightRefreshing.value = true;
+        try {
+          await Promise.all([loadHomeworkData(), loadExamData(), loadTodoData()]);
+          lastLightRefreshAt = Date.now();
+          if (isManual) notifySettingsSaved('已轻量刷新作业、考试与待办');
+        } finally {
+          lightRefreshing.value = false;
+        }
+      };
+
+      const checkScheduledSync = async () => {
+        const due = isScheduledSyncDueNow(settings.value);
+        if (!due) return;
+        markScheduledSyncTriggered(due.todayKey, due.dueSlots, due.triggeredToday);
+        await Promise.all([loadTodoData(), loadHomeworkData(), loadExamData()]);
+        retryActivitiesData();
+      };
+
+      const handleDashboardVisibilitySync = () => {
+        if (document.visibilityState !== 'visible') return;
+        checkScheduledSync();
+        if (settings.value.lightRefreshEnabled) {
+          refreshLightTasks(false);
+        }
+      };
+
       vue.onMounted(() => {
+        applyThemeMode(settings.value.themeMode);
         cleanupDashboardCache();
         hydrateShortTermCache();
         setInterval(cleanupDashboardCache, DASHBOARD_CACHE_TTL);
         window.addEventListener('focus', scheduleDeadlineReminderEvaluation);
         document.addEventListener('visibilitychange', handleReminderPageVisibility);
+        document.addEventListener('visibilitychange', handleDashboardVisibilitySync);
         startDeadlineReminderMonitoring();
         loadTodoData();
         loadHomeworkData();
         loadExamData();
+        lastLightRefreshAt = Date.now();
         // 首页卡片与高优先级信息属于核心内容，首次打开必须完整加载。
         // 仅设置课程列表、课程进度悬浮详情等非首屏资源保持按需请求。
         loadActivitiesData();
         loadAllCourseProgress();
+        const due = isScheduledSyncDueNow(settings.value);
+        if (due) markScheduledSyncTriggered(due.todayKey, due.dueSlots, due.triggeredToday);
       });
       vue.onUnmounted(() => {
         if (deadlineReminderTimer) clearInterval(deadlineReminderTimer);
         if (deadlineReminderEvaluationTimer !== null) clearTimeout(deadlineReminderEvaluationTimer);
         window.removeEventListener('focus', scheduleDeadlineReminderEvaluation);
         document.removeEventListener('visibilitychange', handleReminderPageVisibility);
+        document.removeEventListener('visibilitychange', handleDashboardVisibilitySync);
       });
 
       return (_ctx, _cache) => {
@@ -5362,11 +5952,53 @@
         const _component_v_container = vue.resolveComponent("v-container");
 
         const dashboardStyle = `
+          :root {
+            --cx-bg: #f5f7fa;
+            --cx-card: #ffffff;
+            --cx-card-elevated: #ffffff;
+            --cx-surface-subtle: #f8fafc;
+            --cx-surface-hover: #f1f5f9;
+            --cx-text: #1e293b;
+            --cx-text-secondary: #475569;
+            --cx-text-muted: #64748b;
+            --cx-border: #e2e8f0;
+            --cx-divider: #f1f5f9;
+            --cx-accent: #1890ff;
+            --cx-accent-soft: #eef5ff;
+            --cx-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+            --cx-urgent-bg: #fff1f0;
+            --cx-urgent-border: #ffccc7;
+            --cx-urgent-text: #5c0011;
+            --cx-skeleton-base: #edf1f5;
+            --cx-skeleton-shine: #f8fafc;
+          }
+          :root[data-cx-theme="dark"] {
+            --cx-bg: #0f172a;
+            --cx-card: #1e293b;
+            --cx-card-elevated: #263349;
+            --cx-surface-subtle: #162032;
+            --cx-surface-hover: #283548;
+            --cx-text: #f1f5f9;
+            --cx-text-secondary: #cbd5e1;
+            --cx-text-muted: #94a3b8;
+            --cx-border: #334155;
+            --cx-divider: #283548;
+            --cx-accent: #60a5fa;
+            --cx-accent-soft: rgba(59, 130, 246, 0.16);
+            --cx-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+            --cx-urgent-bg: rgba(239, 68, 68, 0.14);
+            --cx-urgent-border: rgba(248, 113, 113, 0.35);
+            --cx-urgent-text: #fecaca;
+            --cx-skeleton-base: #1e293b;
+            --cx-skeleton-shine: #334155;
+          }
           html, body {
             width: 100% !important;
             max-width: 100vw !important;
             min-width: 0 !important;
             margin: 0 !important;
+            background-color: var(--cx-bg) !important;
+            color: var(--cx-text) !important;
           }
           .chaoxing-list-root,
           .chaoxing-list-root > * {
@@ -5379,7 +6011,8 @@
             width: 100%;
             max-width: 100%;
             font-family: "Microsoft YaHei", "PingFang SC", -apple-system, BlinkMacSystemFont, sans-serif;
-            background-color: #f5f7fa;
+            background-color: var(--cx-bg);
+            color: var(--cx-text);
             min-height: 100vh;
             min-width: 0;
             padding: 20px;
@@ -6823,7 +7456,188 @@
           }
           .ignored-date {
             font-size: 11px;
-            color: #bbb;
+            color: var(--cx-text-muted);
+          }
+          /* v2.6 新增组件与深色模式适配 */
+          .cx-kpi-strip {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 10px;
+            margin-top: 14px;
+            padding: 12px 10px;
+            background: var(--cx-surface-subtle);
+            border: 1px solid var(--cx-border);
+            border-radius: 14px;
+          }
+          .cx-kpi-item {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 6px 4px;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: background .18s ease;
+          }
+          .cx-kpi-item:hover { background: var(--cx-surface-hover); }
+          .cx-kpi-value { font-size: 22px; font-weight: 700; line-height: 1.2; color: var(--cx-text); }
+          .cx-kpi-value.is-blue { color: var(--cx-accent); }
+          .cx-kpi-value.is-green { color: #22c55e; }
+          .cx-kpi-value.is-orange { color: #f59e0b; }
+          .cx-kpi-label { font-size: 12px; color: var(--cx-text-muted); margin-top: 3px; }
+          .cx-global-search-bar {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-top: 12px;
+            padding: 8px 12px;
+            background: var(--cx-surface-subtle);
+            border: 1px solid var(--cx-border);
+            border-radius: 12px;
+          }
+          .cx-global-search-input {
+            flex: 1 1 auto;
+            min-width: 0;
+            border: none;
+            outline: none;
+            background: transparent;
+            color: var(--cx-text);
+            font-size: 14px;
+          }
+          .cx-global-search-clear {
+            border: none;
+            background: var(--cx-surface-hover);
+            color: var(--cx-text-muted);
+            border-radius: 999px;
+            width: 22px;
+            height: 22px;
+            cursor: pointer;
+            font-size: 12px;
+            line-height: 22px;
+            text-align: center;
+          }
+          .cx-segmented-control {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 4px;
+            background: var(--cx-surface-subtle);
+            border: 1px solid var(--cx-border);
+            border-radius: 10px;
+            flex-wrap: wrap;
+          }
+          .cx-segment-btn {
+            border: none;
+            background: transparent;
+            color: var(--cx-text-secondary);
+            padding: 6px 12px;
+            border-radius: 8px;
+            font-size: 13px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all .18s ease;
+          }
+          .cx-segment-btn.active {
+            background: var(--cx-card);
+            color: var(--cx-accent);
+            box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+          }
+          .cx-card-actions {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+          }
+          .cx-icon-refresh-btn {
+            border: 1px solid var(--cx-border);
+            background: var(--cx-surface-subtle);
+            color: var(--cx-text-secondary);
+            border-radius: 8px;
+            padding: 3px 8px;
+            font-size: 12px;
+            cursor: pointer;
+          }
+          .cx-icon-refresh-btn:hover { color: var(--cx-accent); border-color: var(--cx-accent); }
+          .cx-inline-spinner {
+            display: inline-block;
+            width: 14px;
+            height: 14px;
+            border: 2px solid var(--cx-border);
+            border-top-color: var(--cx-accent);
+            border-radius: 50%;
+            animation: dashboard-skeleton-spin .75s linear infinite;
+          }
+          .cx-sync-times-box { margin-top: 12px; padding: 12px; border-radius: 10px; background: var(--cx-surface-subtle); border: 1px solid var(--cx-border); }
+          .cx-sync-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+          .cx-time-chip {
+            border: 1px solid var(--cx-border);
+            background: var(--cx-card);
+            color: var(--cx-text-secondary);
+            border-radius: 8px;
+            padding: 5px 10px;
+            font-size: 12px;
+            cursor: pointer;
+          }
+          .cx-time-chip.active { background: var(--cx-accent); color: #fff; border-color: var(--cx-accent); }
+          .cx-sync-custom-row { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
+          .cx-sync-input {
+            flex: 1 1 auto;
+            min-width: 0;
+            padding: 6px 10px;
+            border-radius: 8px;
+            border: 1px solid var(--cx-border);
+            background: var(--cx-card);
+            color: var(--cx-text);
+            font-size: 13px;
+          }
+          .cx-config-textarea {
+            width: 100%;
+            min-height: 220px;
+            padding: 10px 12px;
+            border-radius: 10px;
+            border: 1px solid var(--cx-border);
+            background: var(--cx-surface-subtle);
+            color: var(--cx-text);
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 12px;
+            resize: vertical;
+          }
+          .dashboard-header, .card, .detail-view, .settings-section, .confirm-dialog, .course-ignore-onboarding, .deadline-reminder-dialog {
+            background: var(--cx-card) !important;
+            color: var(--cx-text) !important;
+            border-color: var(--cx-border) !important;
+          }
+          .card { border-radius: 14px !important; border: 1px solid var(--cx-border); box-shadow: var(--cx-shadow) !important; }
+          .welcome-text, .card-title, .task-title, .detail-title, .detail-item-title, .progress-item-title, .confirm-title, .course-ignore-onboarding-title {
+            color: var(--cx-text) !important;
+          }
+          .date-info, .task-meta, .detail-item-meta, .progress-tasks-count, .progress-last-update, .confirm-hint, .course-ignore-onboarding-copy, .settings-section p, .settings-group-heading p {
+            color: var(--cx-text-muted) !important;
+          }
+          .list-item, .detail-list-item, .progress-item, .detail-progress-item {
+            border-bottom-color: var(--cx-divider) !important;
+          }
+          .list-item:hover, .detail-list-item:hover, .progress-item:hover, .detail-progress-item:hover {
+            background: var(--cx-surface-hover) !important;
+          }
+          .urgent-strip {
+            background-color: var(--cx-urgent-bg) !important;
+            border-color: var(--cx-urgent-border) !important;
+            color: var(--cx-urgent-text) !important;
+          }
+          .back-btn, .external-link-btn, .ignored-panel-btn, .select-mode-btn, .refresh-btn, .progress-delay-link, .sort-select, .progress-delay-input {
+            background: var(--cx-surface-subtle) !important;
+            color: var(--cx-text) !important;
+            border-color: var(--cx-border) !important;
+          }
+          .progress-tooltip {
+            background: var(--cx-card-elevated) !important;
+            color: var(--cx-text) !important;
+            border: 1px solid var(--cx-border) !important;
+          }
+          .dashboard-skeleton-page, .dashboard-skeleton-overlay { background: var(--cx-bg) !important; }
+          .dashboard-skeleton-block, .dashboard-skeleton-card { background-color: var(--cx-skeleton-base) !important; }
+          @media (max-width: 640px) {
+            .cx-kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
           }
         `;
 
@@ -6942,7 +7756,36 @@
         // 渲染详情页视图
         const renderDetailView = (type) => {
           const viewItems = getViewItems(type);
-          const sortedItems = sortItems(viewItems, type, currentSort.value);
+          const getItemDoneState = (item) => {
+            if (type === 'homework') return item.isActivity ? (item.finished || item.status === '已完成') : item.uncommitted === false;
+            if (type === 'exam') return Boolean(item.finished || item.expired);
+            if (type === 'activities') return Boolean(item.finished || item.status === '已结束' || (!item.ongoing && item.expired));
+            return false;
+          };
+          const segmentOptions = type === 'homework'
+            ? [
+                { key: 'all', label: `全部 ${viewItems.length}` },
+                { key: 'pending', label: `待提交 ${viewItems.filter(i => !getItemDoneState(i)).length}` },
+                { key: 'done', label: `已提交 ${viewItems.filter(i => getItemDoneState(i)).length}` }
+              ]
+            : type === 'exam'
+              ? [
+                  { key: 'all', label: `全部 ${viewItems.length}` },
+                  { key: 'pending', label: `待考 ${viewItems.filter(i => !getItemDoneState(i)).length}` },
+                  { key: 'done', label: `已结束 ${viewItems.filter(i => getItemDoneState(i)).length}` }
+                ]
+              : type === 'activities'
+                ? [
+                    { key: 'all', label: `全部 ${viewItems.length}` },
+                    { key: 'pending', label: `进行中 ${viewItems.filter(i => !getItemDoneState(i)).length}` },
+                    { key: 'done', label: `已结束 ${viewItems.filter(i => getItemDoneState(i)).length}` }
+                  ]
+                : [];
+          const activeSeg = segmentOptions.some(o => o.key === detailSegment.value) ? detailSegment.value : 'all';
+          const segmentedViewItems = activeSeg === 'all'
+            ? viewItems
+            : viewItems.filter(i => activeSeg === 'pending' ? !getItemDoneState(i) : getItemDoneState(i));
+          const sortedItems = sortItems(segmentedViewItems, type, currentSort.value);
           const isLoading = getViewLoading(type)
             && !(type === 'activities' && activitiesFromCache.value)
             && !(type === 'progress' && progressFromCache.value);
@@ -7081,19 +7924,47 @@
                   }, "在原始页面打开") : null
                 ])
             ]),
-            // 工具栏：排序选择器
-            vue.createVNode("div", { class: "detail-toolbar" }, [
-              vue.createVNode("div", { class: "sort-container" }, [
-                vue.createVNode("span", { class: "sort-label" }, "排序方式："),
-                vue.createVNode("select", {
-                  class: "sort-select",
-                  value: currentSort.value,
-                  onChange: (e) => { currentSort.value = e.target.value; }
-                }, sortOptions.map(opt =>
-                  vue.createVNode("option", { value: opt.value }, opt.label)
-                ))
+            // 工具栏：搜索、分段筛选与排序选择器
+            vue.createVNode("div", { class: "detail-toolbar", style: "flex-wrap:wrap;gap:10px;" }, [
+              vue.createVNode("div", { style: "display:flex;align-items:center;gap:10px;flex-wrap:wrap;" }, [
+                vue.createVNode("div", { class: "sort-container" }, [
+                  vue.createVNode("span", { class: "sort-label" }, "排序方式："),
+                  vue.createVNode("select", {
+                    class: "sort-select",
+                    value: currentSort.value,
+                    onChange: (e) => { currentSort.value = e.target.value; }
+                  }, sortOptions.map(opt =>
+                    vue.createVNode("option", { value: opt.value }, opt.label)
+                  ))
+                ]),
+                segmentOptions.length > 0 ? vue.createVNode("div", { class: "cx-segmented-control" },
+                  segmentOptions.map(opt => vue.createVNode("button", {
+                    type: "button",
+                    class: `cx-segment-btn ${activeSeg === opt.key ? 'active' : ''}`,
+                    onClick: () => {
+                      detailSegment.value = opt.key;
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }
+                  }, opt.label))
+                ) : null,
+                vue.createVNode("div", { class: "cx-global-search-bar", style: "margin-top:0;padding:4px 10px;min-width:200px;" }, [
+                  vue.createVNode("span", { style: "font-size:13px;" }, "🔍"),
+                  vue.createVNode("input", {
+                    type: "text",
+                    class: "cx-global-search-input",
+                    style: "font-size:13px;",
+                    placeholder: `搜索${title}或课程...`,
+                    value: searchQuery.value,
+                    onInput: e => { searchQuery.value = e.target.value; }
+                  }),
+                  searchQuery.value ? vue.createVNode("button", {
+                    type: "button",
+                    class: "cx-global-search-clear",
+                    onClick: () => { searchQuery.value = ''; }
+                  }, "×") : null
+                ])
               ]),
-              vue.createVNode("div", { style: "font-size: 13px; color: #999;" },
+              vue.createVNode("div", { style: "font-size: 13px; color: var(--cx-text-muted);" },
                 type === 'progress'
                   ? `已完成: ${viewItems.filter(i => parseInt(i.completionRate) >= 100).length} / ${viewItems.length} 门课程`
                   : `未完成: ${viewItems.filter(i => !i.finished && (i.uncommitted !== false)).length} 项`
@@ -7295,10 +8166,12 @@
                           }, getItemStatus(type, item))
                         ]),
                         // 查看按钮
-                        vue.createVNode("button", {
-                          class: "view-btn",
-                          onClick: (e) => { e.stopPropagation(); window.open(getItemLink(type, item), '_blank'); }
-                        }, "查看"),
+                        resolvingTaskKey.value === getResolvingKey(item, type)
+                          ? vue.createVNode("span", { class: "cx-inline-spinner", title: "正在解析直达链接…" })
+                          : vue.createVNode("button", {
+                              class: "view-btn",
+                              onClick: (e) => { e.stopPropagation(); openTaskLink(item, type); }
+                            }, "查看"),
                         // 忽略按钮（非多选模式下才显示）
                         settings.value.ignoreEnabled && !selectMode.value ? vue.createVNode("button", {
                           class: "ignore-btn",
@@ -7443,8 +8316,51 @@
                 vue.createVNode("div", { class: "welcome-text" }, `👋 ${greeting.value}，${userName.value}`),
                 vue.createVNode("div", { class: "welcome-actions" }, [
                   vue.createVNode("div", { class: "date-info" }, dateInfo.value),
+                  vue.createVNode("button", { class: "external-link-btn", title: "切换浅色/深色/跟随系统主题", onClick: cycleThemeMode }, getThemeModeLabel()),
+                  vue.createVNode("button", {
+                    class: "external-link-btn",
+                    title: "仅轻量刷新作业与考试（低风控）",
+                    disabled: lightRefreshing.value,
+                    onClick: () => refreshLightTasks(true)
+                  }, lightRefreshing.value ? "⚡ 刷新中..." : "⚡ 轻量刷新"),
                   vue.createVNode("button", { class: "external-link-btn", onClick: openSettings }, "⚙ 设置")
                 ])
+              ]),
+              // 顶部 4 格 KPI 统计胶囊条
+              vue.createVNode("div", { class: "cx-kpi-strip" }, [
+                vue.createVNode("div", { class: "cx-kpi-item", onClick: () => openFullScreen('progress') }, [
+                  vue.createVNode("div", { class: "cx-kpi-value" }, String(filteredCourseProgressItems.value.length)),
+                  vue.createVNode("div", { class: "cx-kpi-label" }, "全部课程")
+                ]),
+                vue.createVNode("div", { class: "cx-kpi-item", onClick: () => openFullScreen('homework') }, [
+                  vue.createVNode("div", { class: "cx-kpi-value is-blue" }, String(filteredHomeworkItems.value.filter(i => i.isActivity ? (!i.finished && i.status !== '已完成') : i.uncommitted !== false).length)),
+                  vue.createVNode("div", { class: "cx-kpi-label" }, "待交作业")
+                ]),
+                vue.createVNode("div", { class: "cx-kpi-item", onClick: () => openFullScreen('activities') }, [
+                  vue.createVNode("div", { class: "cx-kpi-value is-green" }, String(filteredActivitiesItems.value.filter(i => !i.finished && i.status !== '已结束').length)),
+                  vue.createVNode("div", { class: "cx-kpi-label" }, "进行中活动")
+                ]),
+                vue.createVNode("div", { class: "cx-kpi-item", onClick: () => openFullScreen('exam') }, [
+                  vue.createVNode("div", { class: "cx-kpi-value is-orange" }, String(filteredExamItems.value.filter(i => !i.finished && !i.expired).length)),
+                  vue.createVNode("div", { class: "cx-kpi-label" }, "待考考试")
+                ])
+              ]),
+              // 全局实时搜索框
+              vue.createVNode("div", { class: "cx-global-search-bar" }, [
+                vue.createVNode("span", null, "🔍"),
+                vue.createVNode("input", {
+                  type: "text",
+                  class: "cx-global-search-input",
+                  placeholder: "全局搜索任务标题、课程名称或活动类型...",
+                  value: searchQuery.value,
+                  onInput: e => { searchQuery.value = e.target.value; }
+                }),
+                searchQuery.value ? vue.createVNode("button", {
+                  type: "button",
+                  class: "cx-global-search-clear",
+                  title: "清空搜索",
+                  onClick: () => { searchQuery.value = ''; }
+                }, "×") : null
               ]),
               !settings.value.settingsHintSeen ? vue.createVNode("div", { class: "settings-onboarding" }, [
                 vue.createVNode("div", { class: "settings-onboarding-copy" }, [
@@ -7483,10 +8399,18 @@
                     vue.createVNode("span", { class: "indicator-dot", style: "background: #1890ff;" }),
                     "待办任务"
                   ]),
-                  vue.createVNode("a", {
-                    class: "card-more",
-                    onClick: () => openFullScreen('todo')
-                  }, "查看全部")
+                  vue.createVNode("div", { class: "cx-card-actions" }, [
+                    vue.createVNode("button", {
+                      type: "button",
+                      class: "cx-icon-refresh-btn",
+                      title: "刷新待办任务",
+                      onClick: loadTodoData
+                    }, "🔄"),
+                    vue.createVNode("a", {
+                      class: "card-more",
+                      onClick: () => openFullScreen('todo')
+                    }, "查看全部")
+                  ])
                 ]),
                 vue.createVNode("div", { class: "card-body" }, [
                   loading.value.todo
@@ -7496,7 +8420,7 @@
                       : dashboardTodoItems.map(item =>
                         vue.createVNode("div", {
                           class: "list-item",
-                          onClick: () => window.open(getTodoLink(item), '_blank')
+                          onClick: () => openTaskLink(item, 'todo')
                         }, [
                           vue.createVNode("div", { class: "item-main" }, [
                             vue.createVNode("div", { class: "task-title" }, item.title),
@@ -7505,6 +8429,9 @@
                             ])
                           ]),
                           vue.createVNode("div", { class: "item-time-status" }, [
+                            resolvingTaskKey.value === getResolvingKey(item, 'todo')
+                              ? vue.createVNode("span", { class: "cx-inline-spinner", title: "正在解析直达链接…" })
+                              : null,
                             (item.leftTime || item.info) ? vue.createVNode("span", {
                               class: `time-display ${item.isUrgent || parseTimeToMinutes(item.leftTime || item.info) < 24 * 60 ? 'urgent' : ''}`
                             }, item.leftTime || item.info) : null,
@@ -7528,10 +8455,18 @@
                     vue.createVNode("span", { class: "indicator-dot", style: "background: #faad14;" }),
                     "全部作业"
                   ]),
-                  vue.createVNode("a", {
-                    class: "card-more",
-                    onClick: () => openFullScreen('homework')
-                  }, "查看全部")
+                  vue.createVNode("div", { class: "cx-card-actions" }, [
+                    vue.createVNode("button", {
+                      type: "button",
+                      class: "cx-icon-refresh-btn",
+                      title: "刷新作业",
+                      onClick: loadHomeworkData
+                    }, "🔄"),
+                    vue.createVNode("a", {
+                      class: "card-more",
+                      onClick: () => openFullScreen('homework')
+                    }, "查看全部")
+                  ])
                 ]),
                 vue.createVNode("div", { class: "card-body" }, [
                   loading.value.homework
@@ -7541,13 +8476,16 @@
                       : sortItems(filteredHomeworkItems.value, 'homework', 'urgent').map(item =>
                         vue.createVNode("div", {
                           class: "list-item",
-                          onClick: () => window.open(getHomeworkLink(item), '_blank')
+                          onClick: () => openTaskLink(item, 'homework')
                         }, [
                           vue.createVNode("div", { class: "item-main" }, [
                             vue.createVNode("div", { class: "task-title" }, item.title),
                             vue.createVNode("div", { class: "task-meta" }, item.course || '')
                           ]),
                           vue.createVNode("div", { class: "item-time-status" }, [
+                            resolvingTaskKey.value === getResolvingKey(item, 'homework')
+                              ? vue.createVNode("span", { class: "cx-inline-spinner", title: "正在解析直达链接…" })
+                              : null,
                             (item.leftTime) ? vue.createVNode("span", {
                               class: `time-display ${parseTimeToMinutes(item.leftTime) < 24 * 60 ? 'urgent' : ''}`
                             }, item.leftTime) : null,
@@ -7571,10 +8509,18 @@
                     vue.createVNode("span", { class: "indicator-dot", style: "background: #f5222d;" }),
                     "全部考试"
                   ]),
-                  vue.createVNode("a", {
-                    class: "card-more",
-                    onClick: () => openFullScreen('exam')
-                  }, "查看全部")
+                  vue.createVNode("div", { class: "cx-card-actions" }, [
+                    vue.createVNode("button", {
+                      type: "button",
+                      class: "cx-icon-refresh-btn",
+                      title: "刷新考试",
+                      onClick: loadExamData
+                    }, "🔄"),
+                    vue.createVNode("a", {
+                      class: "card-more",
+                      onClick: () => openFullScreen('exam')
+                    }, "查看全部")
+                  ])
                 ]),
                 vue.createVNode("div", { class: "card-body" }, [
                   loading.value.exam
@@ -7584,7 +8530,7 @@
                       : sortItems(filteredExamItems.value, 'exam', 'urgent').map(item =>
                         vue.createVNode("div", {
                           class: "list-item",
-                          onClick: () => window.open(getExamLink(item), '_blank')
+                          onClick: () => openTaskLink(item, 'exam')
                         }, [
                           vue.createVNode("div", { class: "item-main" }, [
                             vue.createVNode("div", { class: "task-title" }, item.title),
@@ -7615,10 +8561,18 @@
                     "课程任务",
                     activitiesFromCache.value ? vue.createVNode("span", { class: "cache-source-note" }, activitiesLoadIssues.value.length > 0 || activitiesLoadFailed.value ? "缓存保留 · 本次读取不完整" : "缓存内容 · 正在更新") : null
                   ]),
-                  vue.createVNode("a", {
-                    class: "card-more",
-                    onClick: () => openFullScreen('activities')
-                  }, "查看全部")
+                  vue.createVNode("div", { class: "cx-card-actions" }, [
+                    vue.createVNode("button", {
+                      type: "button",
+                      class: "cx-icon-refresh-btn",
+                      title: "刷新课程任务",
+                      onClick: retryActivitiesData
+                    }, "🔄"),
+                    vue.createVNode("a", {
+                      class: "card-more",
+                      onClick: () => openFullScreen('activities')
+                    }, "查看全部")
+                  ])
                 ]),
                 vue.createVNode("div", { class: "card-body" }, [
                   activitiesLoadIssues.value.length > 0 ? vue.createVNode("div", {
@@ -7656,7 +8610,7 @@
                       : sortItems(filteredActivitiesItems.value, 'activities', 'urgent').map(item =>
                         vue.createVNode("div", {
                           class: "list-item",
-                          onClick: () => window.open(getActivityLink(item), '_blank')
+                          onClick: () => openTaskLink(item, 'activities')
                         }, [
                           vue.createVNode("div", { class: "item-main" }, [
                             vue.createVNode("div", { class: "task-title" }, item.title),
@@ -8002,7 +8956,12 @@
   const appendApp = () => {
     ensureResponsiveViewport();
     ensureDashboardStyles();
+    const initialTheme = resolveThemeMode(getSettings().themeMode);
+    document.documentElement.setAttribute('data-cx-theme', initialTheme);
     const vuetify$1 = vuetify.createVuetify({
+      theme: {
+        defaultTheme: initialTheme
+      },
       icons: {
         defaultSet: "md",
         aliases,
@@ -8010,6 +8969,10 @@
           md
         }
       }
+    });
+    vuetifyInstance = vuetify$1;
+    window.matchMedia?.('(prefers-color-scheme: dark)')?.addEventListener?.('change', () => {
+      if (getSettings().themeMode === 'system') applyThemeMode('system');
     });
     let app = _sfc_main$1;
     const urlDetect2 = urlDetection();
@@ -8041,6 +9004,9 @@
     removeScripts();
     keepRemoveHtmlStyle();
     appendApp();
+  }
+  if (urlDetect === "exam_take") {
+    startExamAutoFullPreview();
   }
   if (urlDetect === "home") {
     fixCssConflict();
