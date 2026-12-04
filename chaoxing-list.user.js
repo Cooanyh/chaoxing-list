@@ -6474,7 +6474,6 @@
           }
         }
         if (pendingRestoredCourses.size === 0) return;
-        if (scheduledSyncTimer) clearInterval(scheduledSyncTimer);
         if (restoredCourseSyncTimer) clearTimeout(restoredCourseSyncTimer);
         restoredCourseSyncTimer = setTimeout(() => {
           restoredCourseSyncTimer = null;
