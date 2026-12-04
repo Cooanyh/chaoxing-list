@@ -6327,8 +6327,7 @@
         clearCourseActivityIssues();
         try {
           const allCourses = await fetchCourseList();
-          const activeCourses = allCourses.filter(course => !isCourseIgnored(course));
-          const targetCourses = activeCourses.length > 0 ? activeCourses : allCourses;
+          const targetCourses = allCourses.filter(course => !isCourseIgnored(course));
 
           const classroomActivities = [];
           let consecutiveRateLimits = 0;
@@ -6337,8 +6336,9 @@
 
           // 阶段一：快速拉取课堂活动（讨论 / 分组 / 问卷 / 随堂练习）
           for (let i = 0; i < targetCourses.length; i += 2) {
+            const batch = targetCourses.slice(i, i + 2).filter(course => !isCourseIgnored(course));
+            if (batch.length === 0) continue;
             if (i > 0) await delay(currentDelayMs + Math.floor(Math.random() * 60));
-            const batch = targetCourses.slice(i, i + 2);
             const results = await Promise.all(batch.map(course => fetchCourseClassroomActivities(course)));
             let batchHitLimit = false;
             for (const r of results) {
@@ -6371,8 +6371,9 @@
             currentDelayMs = 280;
             consecutiveRateLimits = 0;
             for (let i = 0; i < targetCourses.length; i += 2) {
+              const batch = targetCourses.slice(i, i + 2).filter(course => !isCourseIgnored(course));
+              if (batch.length === 0) continue;
               if (i > 0) await delay(currentDelayMs + Math.floor(Math.random() * 80));
-              const batch = targetCourses.slice(i, i + 2);
               const results = await Promise.all(batch.map(course => fetchCourseTaskEngineActivities(course)));
               let batchHitLimit = false;
               for (const r of results) {
@@ -6429,7 +6430,7 @@
         const uniqueCourses = [];
         const targetKeys = new Set();
         for (const c of (Array.isArray(coursesList) ? coursesList : [])) {
-          if (!c?.courseId || !c?.clazzId) continue;
+          if (!c?.courseId || !c?.clazzId || isCourseIgnored(c)) continue;
           const k = getCourseActivityKey(c);
           if (targetKeys.has(k)) continue;
           targetKeys.add(k);
@@ -6444,6 +6445,7 @@
 
         for (let i = 0; i < uniqueCourses.length; i++) {
           const course = uniqueCourses[i];
+          if (isCourseIgnored(course)) continue;
           const k = getCourseActivityKey(course);
           courseActivityIssues.delete(k);
           if (i > 0) await delay(180 + Math.floor(Math.random() * 60));
@@ -10722,11 +10724,14 @@
         const refreshRoutedTaskEngineByType = async (targetType) => {
           const routed = (activitiesItems.value || []).filter(item => item.type === targetType && item.source === 'task_engine');
           if (routed.length === 0) return;
-          const courses = routed.map(item => ({
-            courseId: item.courseId,
-            clazzId: item.clazzId || item.classId,
-            courseName: item.course || item.courseName || ''
-          }));
+          const courses = routed
+            .map(item => ({
+              courseId: item.courseId,
+              clazzId: item.clazzId || item.classId,
+              courseName: item.course || item.courseName || ''
+            }))
+            .filter(c => !isCourseIgnored(c));
+          if (courses.length === 0) return;
           await refreshActivitiesForSpecificCourses(courses, { taskEngineOnly: true });
         };
 
