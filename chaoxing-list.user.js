@@ -6438,29 +6438,59 @@
         if (uniqueCourses.length === 0) return;
 
         const fetchedItems = [];
+        const succeededClassroomKeys = new Set();
+        const succeededTaskEngineKeys = new Set();
+        let anyTargetedIssue = false;
+
         for (let i = 0; i < uniqueCourses.length; i++) {
           const course = uniqueCourses[i];
+          const k = getCourseActivityKey(course);
+          courseActivityIssues.delete(k);
           if (i > 0) await delay(180 + Math.floor(Math.random() * 60));
+
           if (!taskEngineOnly) {
             const clsRes = await fetchCourseClassroomActivities(course);
-            fetchedItems.push(...(clsRes.items || []));
-            queriedActivityCourseKeys.add(getCourseActivityKey(course));
+            const clsFailed = clsRes.rateLimited || courseActivityIssues.get(k)?.has('课堂活动');
+            if (!clsFailed) {
+              succeededClassroomKeys.add(k);
+              fetchedItems.push(...(clsRes.items || []));
+              queriedActivityCourseKeys.add(k);
+            } else {
+              anyTargetedIssue = true;
+            }
           }
+
           const teRes = await fetchCourseTaskEngineActivities(course);
-          fetchedItems.push(...(teRes.items || []));
+          const teFailed = teRes.rateLimited || courseActivityIssues.get(k)?.has('任务引擎');
+          if (!teFailed) {
+            succeededTaskEngineKeys.add(k);
+            fetchedItems.push(...(teRes.items || []));
+          } else {
+            anyTargetedIssue = true;
+          }
         }
 
         const keptExisting = (activitiesItems.value || []).filter(item => {
           const itemCourseKey = `${item.courseId || ''}_${item.clazzId || item.classId || ''}`;
           if (!targetKeys.has(itemCourseKey)) return true;
-          if (taskEngineOnly && item.source !== 'task_engine') return true;
-          return false;
+          if (item.source === 'task_engine') {
+            return !succeededTaskEngineKeys.has(itemCourseKey);
+          }
+          if (taskEngineOnly) return true;
+          return !succeededClassroomKeys.has(itemCourseKey);
         });
+
         const nextActivities = mergePreservingPreviousActivities(keptExisting, fetchedItems);
         activitiesItems.value = nextActivities;
         activitiesLoaded.value = true;
         syncActivitiesToTodo(nextActivities);
-        if (settings.value.shortTermCacheEnabled && activitiesLoadIssues.value.length === 0) {
+
+        const targetCourseNames = new Set(uniqueCourses.map(c => c.courseName).filter(Boolean));
+        const untouchedIssues = (activitiesLoadIssues.value || []).filter(issue => !targetCourseNames.has(issue.courseName));
+        const refreshedIssues = getCourseActivityIssues(uniqueCourses);
+        activitiesLoadIssues.value = [...untouchedIssues, ...refreshedIssues];
+
+        if (settings.value.shortTermCacheEnabled && !anyTargetedIssue && activitiesLoadIssues.value.length === 0) {
           saveDashboardCache('activities-v2', nextActivities);
         }
       };
