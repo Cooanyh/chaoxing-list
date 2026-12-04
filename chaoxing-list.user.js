@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通作业/考试/任务列表（优化版）
 // @namespace    https://github.com/Cooanyh
-// @version      2.6.0-beta.5
+// @version      2.6.0-beta.6
 // @author       甜檸Cirtron (lcandy2); Modified by Coren
 // @description  【优化版】支持作业、考试与课程任务快速查看；提供深浅色主题、KPI概览、全局搜索、作业直达答题页、考试自动整卷预览、轻量/定时同步与配置导入导出。
 // @license      AGPL-3.0-or-later
@@ -19,6 +19,7 @@
 // @match        *://mooc1.chaoxing.com/exam-ans/exam/test/reVersionTestStartNew*
 // @match        *://mooc2-ans.chaoxing.com/exam-ans/exam/test/reVersionTestStartNew*
 // @match        *://mooc1-api.chaoxing.com/exam-ans/exam/test/reVersionTestStartNew*
+// @match        *://mobilelearn.chaoxing.com/widget/pcpick/stu/index*
 // @require      https://cdn.jsdelivr.net/npm/vue@3.4.27/dist/vue.global.prod.js
 // @require      data:application/javascript,%3Bwindow.Vue%3DVue%3B
 // @require      https://cdn.jsdelivr.net/npm/vuetify@3.6.6/dist/vuetify.min.js
@@ -549,6 +550,9 @@
     }
     if (url.includes("/exam-ans/exam/test/reVersionTestStartNew")) {
       return "exam_take";
+    }
+    if (url.includes("mobilelearn.chaoxing.com/widget/pcpick/stu/index") && hash.includes("active_")) {
+      return "pcpick_auto";
     }
     // 课程章节页面检测
     if (url.includes("mooc2-ans.chaoxing.com/mooc2-ans/mycourse/studentcourse") ||
@@ -1563,6 +1567,87 @@
     return expanded;
   };
 
+  const isRateLimitOrCaptchaResponse = (status, text = '') => {
+    const code = Number(status) || 0;
+    if (code === 429 || code === 403) return true;
+    const body = String(text || '');
+    return /验证码|滑动验证|antispider|访问过于频繁|请求过于频繁|请先完成验证/i.test(body);
+  };
+
+  const fetchCourseClassroomActivities = async (course) => {
+    const issueKey = getCourseActivityKey(course);
+    if (!courseActivityIssues.has(issueKey)) courseActivityIssues.set(issueKey, new Set());
+    const reportIssue = (source) => recordCourseActivityIssue(course, source);
+    try {
+      const timestamp = Date.now();
+      const activityUrl = `https://mobilelearn.chaoxing.com/v2/apis/active/student/activelist?fid=0&courseId=${course.courseId}&classId=${course.clazzId}&showNotStartedActive=0&_=${timestamp}`;
+      const res = await gmFetchWithRetry(activityUrl);
+      if (isRateLimitOrCaptchaResponse(res?.status, res?.responseText)) {
+        reportIssue('课堂活动限流');
+        return { items: [], rateLimited: true };
+      }
+      const data = JSON.parse(res.responseText);
+      const parsedActivityList = extractClassroomActivityList(data);
+      if (parsedActivityList.invalidCount > 0) reportIssue('课堂活动数据');
+      const items = parsedActivityList.items.map((item) => {
+        const isOngoing = item.status === 1;
+        const isEnded = item.status === 2;
+        return {
+          activeId: item.id || item.activeId || '',
+          title: item.nameOne || item.name || item.title || '未知任务',
+          type: normalizeTaskType(item),
+          status: isOngoing ? '进行中' : (isEnded ? '已结束' : '未开始'),
+          time: item.startTime ? new Date(item.startTime).toLocaleString() : '',
+          endTime: item.endTime ? new Date(item.endTime).toLocaleString() : '',
+          endTimeTimestamp: item.endTime ?? '',
+          courseName: course.courseName,
+          courseId: course.courseId,
+          clazzId: course.clazzId,
+          cpi: course.cpi,
+          finished: isEnded,
+          ongoing: isOngoing,
+          activeType: item.activeType || item.type,
+          url: item.url || item.sourceUrl || '',
+          isActivity: true
+        };
+      });
+      return { items, rateLimited: false };
+    } catch (error) {
+      if (isRateLimitOrCaptchaResponse(error?.status, error?.responseText || error?.message)) {
+        reportIssue('课堂活动限流');
+        return { items: [], rateLimited: true };
+      }
+      reportIssue('课堂活动');
+      return { items: [], rateLimited: false };
+    }
+  };
+
+  const fetchCourseTaskEngineActivities = async (course) => {
+    const issueKey = getCourseActivityKey(course);
+    if (!courseActivityIssues.has(issueKey)) courseActivityIssues.set(issueKey, new Set());
+    const reportIssue = (source) => recordCourseActivityIssue(course, source);
+    try {
+      const taskEngineUrl = `https://mobilelearn.chaoxing.com/v2/apis/active/getData?DB_STRATEGY=DEFAULT&courseId=${course.courseId}&classId=${course.clazzId}`;
+      const res = await gmFetchWithRetry(taskEngineUrl);
+      if (isRateLimitOrCaptchaResponse(res?.status, res?.responseText)) {
+        reportIssue('任务引擎限流');
+        return { items: [], rateLimited: true };
+      }
+      const taskEngineData = JSON.parse(res.responseText);
+      const parsedTaskEngineList = extractTaskEngineItems(taskEngineData);
+      if (parsedTaskEngineList.invalidCount > 0) reportIssue('任务引擎数据');
+      const items = await expandTaskEngineItems(parsedTaskEngineList.items, course, reportIssue);
+      return { items, rateLimited: false };
+    } catch (error) {
+      if (isRateLimitOrCaptchaResponse(error?.status, error?.responseText || error?.message)) {
+        reportIssue('任务引擎限流');
+        return { items: [], rateLimited: true };
+      }
+      reportIssue('任务引擎');
+      return { items: [], rateLimited: false };
+    }
+  };
+
   // 获取单个课程的课堂活动与任务引擎任务。视频/任务点仅在课程进度中展示，避免重复出现。
   const fetchCourseActivitiesOnce = async (course) => {
     const issueKey = getCourseActivityKey(course);
@@ -2070,6 +2155,46 @@
           showExamPreviewToast(`${cxSvgHtml('checkCircle', 15)} 已自动切换至整卷预览`, true);
         } else if (result === 'already_full') {
           done = true;
+        }
+      }, ms);
+    });
+  };
+
+  const tryOpenPcpickActive = (activeId) => {
+    if (!activeId) return false;
+    const docs = [document];
+    try {
+      document.querySelectorAll('iframe').forEach((frame) => {
+        try { if (frame.contentDocument) docs.push(frame.contentDocument); } catch {}
+      });
+    } catch {}
+    for (const doc of docs) {
+      const target = doc.querySelector(`[onclick*="activeDetail(${activeId}"]`)
+        || doc.querySelector(`[onclick*="${activeId}"]`)
+        || doc.querySelector(`[data-activeid="${activeId}"]`)
+        || doc.querySelector(`#active_${activeId}`);
+      if (target) {
+        const innerClick = target.querySelector('a, dd, p, .Mct') || target;
+        innerClick.click();
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const startPcpickAutoOpen = () => {
+    const hash = window.location?.hash || '';
+    const match = hash.match(/#active_(\d+)/);
+    const activeId = match?.[1] || '';
+    if (!activeId) return;
+    const delays = [150, 500, 1000, 1800, 3000];
+    let opened = false;
+    delays.forEach((ms) => {
+      setTimeout(() => {
+        if (opened) return;
+        if (tryOpenPcpickActive(activeId)) {
+          opened = true;
+          showExamPreviewToast(`${cxSvgHtml('checkCircle', 15)} 已自动进入目标活动`, true);
         }
       }, ms);
     });
@@ -4228,6 +4353,7 @@
       const detailSegment = vue.ref('all');
       const activeDashboardTab = vue.ref('todo');
       const dashboardTabFilter = vue.ref('all');
+      const activeActivityCategory = vue.ref('all');
       const activeSettingsTab = vue.ref('general');
       const lightRefreshing = vue.ref(false);
       let lastLightRefreshAt = 0;
@@ -5369,7 +5495,7 @@
         loading.value.exam = false;
       };
 
-      // 获取课程任务数据
+      // 获取课程任务数据（两阶段节流：先秒出课堂活动，再后台缓速补齐任务引擎，兼顾 429 风控）
       const loadActivitiesData = async () => {
         if (loading.value.activities || activitiesFetched.value) return;
         loading.value.activities = true;
@@ -5377,26 +5503,89 @@
         activitiesLoadIssues.value = [];
         clearCourseActivityIssues();
         try {
-          const courses = await fetchCourseList();
-          const allActivities = [];
-          const batchSize = 3;
-          for (let i = 0; i < courses.length; i += batchSize) {
-            const batch = courses.slice(i, i + batchSize);
-            const batchResults = await Promise.all(batch.map(course => fetchCourseActivities(course)));
-            allActivities.push(...batchResults.flat());
+          const allCourses = await fetchCourseList();
+          const activeCourses = allCourses.filter(course => !isCourseIgnored(course));
+          const targetCourses = activeCourses.length > 0 ? activeCourses : allCourses;
+
+          const classroomActivities = [];
+          let consecutiveRateLimits = 0;
+          let currentDelayMs = 180;
+          let rateLimitAborted = false;
+
+          // 阶段一：快速拉取课堂活动（讨论 / 分组 / 问卷 / 随堂练习）
+          for (let i = 0; i < targetCourses.length; i += 2) {
+            if (i > 0) await delay(currentDelayMs + Math.floor(Math.random() * 60));
+            const batch = targetCourses.slice(i, i + 2);
+            const results = await Promise.all(batch.map(course => fetchCourseClassroomActivities(course)));
+            let batchHitLimit = false;
+            for (const r of results) {
+              classroomActivities.push(...(r.items || []));
+              if (r.rateLimited) batchHitLimit = true;
+            }
+            if (batchHitLimit) {
+              consecutiveRateLimits++;
+              currentDelayMs = 1200;
+              if (consecutiveRateLimits >= 2) {
+                rateLimitAborted = true;
+                break;
+              }
+            } else {
+              consecutiveRateLimits = 0;
+            }
           }
-          activitiesLoadIssues.value = getCourseActivityIssues(courses);
-          const hasReadIssues = activitiesLoadIssues.value.length > 0;
-          if (!hasReadIssues || !activitiesLoaded.value) {
-            activitiesItems.value = allActivities;
-            // 首页与任务详情共用本次读取结果，避免再为待办重复遍历所有课程。
-            syncActivitiesToTodo(allActivities);
+
+          // 阶段一完成，立刻渲染课堂活动
+          if (classroomActivities.length > 0 || !activitiesLoaded.value) {
+            activitiesItems.value = [...classroomActivities];
+            syncActivitiesToTodo(activitiesItems.value);
           }
           activitiesLoaded.value = true;
+
+          // 阶段二：若未触及限流熔断，继续以低速补齐任务引擎明细
+          const taskEngineActivities = [];
+          if (!rateLimitAborted) {
+            currentDelayMs = 280;
+            consecutiveRateLimits = 0;
+            for (let i = 0; i < targetCourses.length; i += 2) {
+              if (i > 0) await delay(currentDelayMs + Math.floor(Math.random() * 80));
+              const batch = targetCourses.slice(i, i + 2);
+              const results = await Promise.all(batch.map(course => fetchCourseTaskEngineActivities(course)));
+              let batchHitLimit = false;
+              for (const r of results) {
+                taskEngineActivities.push(...(r.items || []));
+                if (r.rateLimited) batchHitLimit = true;
+              }
+              if (batchHitLimit) {
+                consecutiveRateLimits++;
+                currentDelayMs = 1200;
+                if (consecutiveRateLimits >= 2) {
+                  rateLimitAborted = true;
+                  break;
+                }
+              } else {
+                consecutiveRateLimits = 0;
+              }
+            }
+          }
+
+          const mergedActivities = [...classroomActivities, ...taskEngineActivities];
+          const rawIssues = getCourseActivityIssues(targetCourses);
+          if (rateLimitAborted) {
+            rawIssues.unshift({
+              courseName: '平台风控保护',
+              sources: ['检测到 429/验证码限流，已自动降速并保留已读取内容']
+            });
+          }
+          activitiesLoadIssues.value = rawIssues;
+          const hasReadIssues = rawIssues.length > 0;
+          if (!hasReadIssues || mergedActivities.length > 0) {
+            activitiesItems.value = mergedActivities;
+            syncActivitiesToTodo(mergedActivities);
+          }
           activitiesFetched.value = true;
           if (!hasReadIssues) {
             activitiesFromCache.value = false;
-            if (settings.value.shortTermCacheEnabled) saveDashboardCache('activities-v2', allActivities);
+            if (settings.value.shortTermCacheEnabled) saveDashboardCache('activities-v2', mergedActivities);
           }
         } catch (error) {
           console.error('[仪表盘] 加载课程任务失败:', error);
@@ -5672,7 +5861,7 @@
               vue.createVNode('button', { class: 'back-btn', onClick: backToDashboard }, '← 返回工作台'),
               vue.createVNode('div', { class: 'cx-topbar-title' }, [
                 '工作台设置',
-                vue.createVNode('span', { class: 'cx-version-pill' }, 'v2.6.0-beta.5')
+                vue.createVNode('span', { class: 'cx-version-pill' }, 'v2.6.0-beta.6')
               ])
             ]),
             vue.createVNode('div', { class: 'cx-topbar-actions' }, [
@@ -8086,6 +8275,45 @@
             background: var(--cx-accent);
             color: #fff;
           }
+          .cx-subtab-bar {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 8px 14px;
+            border-bottom: 1px solid var(--cx-divider);
+            background: var(--cx-surface-subtle);
+            overflow-x: auto;
+            flex-wrap: wrap;
+          }
+          .cx-subtab-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            height: 25px;
+            padding: 0 9px;
+            border-radius: 999px;
+            border: 1px solid var(--cx-border);
+            background: var(--cx-card);
+            color: var(--cx-text-secondary);
+            font-size: 12px;
+            font-weight: 500;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: all .14s ease;
+          }
+          .cx-subtab-pill:hover { border-color: var(--cx-accent); color: var(--cx-text); }
+          .cx-subtab-pill.active {
+            background: var(--cx-accent);
+            border-color: var(--cx-accent);
+            color: #fff;
+          }
+          .cx-type-col {
+            width: 82px;
+            text-align: center;
+            flex-shrink: 0;
+            display: inline-flex;
+            justify-content: center;
+          }
           .cx-panel-tools {
             display: inline-flex;
             align-items: center;
@@ -9154,9 +9382,25 @@
               : sortItems(filteredActivitiesItems.value, 'activities', 'urgent');
 
         const activeTabFilter = activeTab === 'todo' ? 'all' : (dashboardTabFilter.value || 'all');
-        const visibleTabItems = activeTabFilter === 'all'
+        const statusFilteredTabItems = activeTabFilter === 'all'
           ? rawTabItems
           : rawTabItems.filter(i => activeTabFilter === 'pending' ? !isRowDone(activeTab, i) : isRowDone(activeTab, i));
+        const activityCategoryCounts = activeTab === 'activities'
+          ? Object.entries(
+              statusFilteredTabItems.reduce((acc, item) => {
+                const k = item.type || '其他任务';
+                acc[k] = (acc[k] || 0) + 1;
+                return acc;
+              }, {})
+            ).sort((a, b) => b[1] - a[1])
+          : [];
+        const selectedCategory = activeTab === 'activities'
+          && activityCategoryCounts.some(([k]) => k === activeActivityCategory.value)
+          ? activeActivityCategory.value
+          : 'all';
+        const visibleTabItems = activeTab === 'activities' && selectedCategory !== 'all'
+          ? statusFilteredTabItems.filter(i => (i.type || '其他任务') === selectedCategory)
+          : statusFilteredTabItems;
 
         const activeTabLoading = activeTab === 'todo'
           ? loading.value.todo
@@ -9212,7 +9456,7 @@
                 vue.createVNode("div", { class: "cx-topbar-title" }, [
                   cxIcon("user", 16),
                   `${greeting.value}，${userName.value}`,
-                  vue.createVNode("span", { class: "cx-version-pill" }, "v2.6.0-beta.5")
+                  vue.createVNode("span", { class: "cx-version-pill" }, "v2.6.0-beta.6")
                 ]),
                 vue.createVNode("span", { class: "cx-topbar-date" }, dateInfo.value)
               ]),
@@ -9348,6 +9592,7 @@
                     onClick: () => {
                       activeDashboardTab.value = tabItem.key;
                       dashboardTabFilter.value = 'all';
+                      activeActivityCategory.value = 'all';
                     }
                   }, [
                     vue.createVNode("span", null, tabItem.label),
@@ -9378,6 +9623,19 @@
                     }, "全屏")
                   ])
                 ]),
+
+                activeTab === 'activities' && activityCategoryCounts.length > 1 ? vue.createVNode("div", { class: "cx-subtab-bar" }, [
+                  vue.createVNode("button", {
+                    type: "button",
+                    class: `cx-subtab-pill cx-tabular ${selectedCategory === 'all' ? 'active' : ''}`,
+                    onClick: () => { activeActivityCategory.value = 'all'; }
+                  }, `全部 ${statusFilteredTabItems.length}`),
+                  ...activityCategoryCounts.map(([cat, count]) => vue.createVNode("button", {
+                    type: "button",
+                    class: `cx-subtab-pill cx-tabular ${selectedCategory === cat ? 'active' : ''}`,
+                    onClick: () => { activeActivityCategory.value = cat; }
+                  }, `${cat} ${count}`))
+                ]) : null,
 
                 vue.createVNode("div", { class: "cx-panel-body" }, [
                   activeTab === 'activities' && activitiesLoadIssues.value.length > 0 ? vue.createVNode("div", {
@@ -9421,14 +9679,14 @@
                               vue.createVNode("span", { class: "cx-issue-title", title: item.title }, item.title),
                               (item.course || item.courseName)
                                 ? vue.createVNode("span", { class: "cx-issue-course", title: item.course || item.courseName }, `· ${item.course || item.courseName}`)
-                                : null,
-                              activeTab === 'activities' && item.type
-                                ? vue.createVNode("span", { class: "badge status-gray" }, item.type)
                                 : null
                             ]),
                             vue.createVNode("div", { class: "cx-issue-right" }, [
                               resolvingTaskKey.value === getResolvingKey(item, activeTab)
                                 ? vue.createVNode("span", { class: "cx-inline-spinner", title: "正在解析直达链接…" })
+                                : null,
+                              activeTab === 'activities' && item.type
+                                ? vue.createVNode("span", { class: "cx-type-col" }, [vue.createVNode("span", { class: "badge status-gray" }, item.type)])
                                 : null,
                               timeTxt ? vue.createVNode("span", { class: `cx-time-mono ${isTimeUrgent ? 'urgent' : ''}` }, timeTxt) : null,
                               vue.createVNode("span", { class: `badge ${getRowBadgeClass(activeTab, item)}` }, getRowStatusText(activeTab, item)),
@@ -9785,6 +10043,9 @@
   }
   if (urlDetect === "exam_take") {
     startExamAutoFullPreview();
+  }
+  if (urlDetect === "pcpick_auto") {
+    startPcpickAutoOpen();
   }
   if (urlDetect === "home") {
     fixCssConflict();

@@ -1,5 +1,15 @@
 # 更新日志
 
+## v2.6.0-beta.6
+
+- 【修复】**讨论 / 分组 / 问卷自动直达**：新增 `*://mobilelearn.chaoxing.com/widget/pcpick/stu/index*` 匹配与 `pcpick_auto` 轻量路由，打开 `#active_<id>` 后自动点击对应 `activeDetail` 进入详情页。
+- 【优化】**兼顾速度与 429/验证码风控的两阶段课程任务加载**：
+  - 抓取前先跳过已忽略课程，减少无效请求；
+  - 阶段一以 `batch=2` + 180–240ms 随机间隔先快出课堂活动并立即渲染；
+  - 阶段二在后台以 `batch=2` + 280–360ms 间隔补齐任务引擎明细；
+  - 新增 `isRateLimitOrCaptchaResponse`，遇到 429 / 403 / 验证码信号自动降速至 1200ms，连续 2 次限流自动熔断保护并保留已拉取内容。
+- 【新增】**课程任务固定列类别标签 + 动态二级筛选条**：将类别胶囊移至右侧固定宽度列（`.cx-type-col`）纵向对齐，并在「课程任务」Tab 下新增动态统计的二级类别筛选胶囊栏（`.cx-subtab-bar`）。
+
 ## v2.6.0-beta.5
 
 - 【修复】**设置弹窗被提醒横幅遮挡**：显式将文档流内 `.deadline-reminder-banner.is-inflow` 降为 `z-index: 1`，并将 `.confirm-overlay` 提升至 `z-index: 12000`，确保所有模态弹窗始终覆盖在提醒横幅上方。
