@@ -26,6 +26,8 @@
 // @require      data:application/javascript,%3B
 // @grant        GM_addStyle
 // @grant        GM_xmlhttpRequest
+// @grant        GM_getValue
+// @grant        GM_setValue
 // @grant        unsafeWindow
 // @connect      cdn.jsdelivr.net
 // @connect      fonts.googlefonts.cn
@@ -274,7 +276,28 @@
       return { ...DEFAULT_SETTINGS, scheduledSyncTimes: [...DEFAULT_SETTINGS.scheduledSyncTimes] };
     }
   };
-  const saveSettings = (settings) => localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ ...DEFAULT_SETTINGS, ...settings }));
+  const EXAM_AUTO_PREVIEW_GM_KEY = 'chaoxing_list_exam_auto_preview_v1';
+  const syncExamAutoPreviewPreference = (enabled) => {
+    try {
+      if (typeof GM_setValue === 'function') {
+        GM_setValue(EXAM_AUTO_PREVIEW_GM_KEY, Boolean(enabled));
+      }
+    } catch {}
+  };
+  const isExamAutoFullPreviewEnabled = () => {
+    try {
+      if (typeof GM_getValue === 'function') {
+        const stored = GM_getValue(EXAM_AUTO_PREVIEW_GM_KEY, null);
+        if (typeof stored === 'boolean') return stored;
+      }
+    } catch {}
+    return Boolean(getSettings().examAutoFullPreviewEnabled);
+  };
+  const saveSettings = (settings) => {
+    const merged = { ...DEFAULT_SETTINGS, ...settings };
+    localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(merged));
+    syncExamAutoPreviewPreference(merged.examAutoFullPreviewEnabled);
+  };
 
   let vuetifyInstance = null;
   const HOST_THEME_STORAGE_KEY = 'chaoxing_list_host_theme_v1';
@@ -2552,7 +2575,7 @@
   };
 
   const startExamAutoFullPreview = () => {
-    if (!getSettings().examAutoFullPreviewEnabled) return;
+    if (!isExamAutoFullPreviewEnabled()) return;
     const delays = [400, 1500, 3000];
     let done = false;
     delays.forEach((ms) => {
@@ -4338,6 +4361,8 @@
               studyDataUrl: courseEntryUrl,
               isComplete: false,
               shouldFilter: false,
+              progressTaskCountConfirmed: false,
+              progressReadFailed: true,
               courseScore: '--',
               chapterQuiz: '--',
               ranking: '--',
@@ -4366,6 +4391,7 @@
           let totalTasks = 0;
           let completionRate = '点击查看';
           let shouldFilter = false;
+          let progressTaskCountConfirmed = false;
           let courseScore = '--';
           let chapterQuiz = '--';
           let ranking = '--';
@@ -4384,6 +4410,8 @@
               studyDataUrl: courseEntryUrl,
               isComplete: totalTasks > 0 && completedTasks >= totalTasks,
               shouldFilter,
+              progressTaskCountConfirmed,
+              progressReadFailed: !progressTaskCountConfirmed,
               courseScore,
               chapterQuiz,
               ranking,
@@ -4419,6 +4447,8 @@
               studyDataUrl: courseEntryUrl,
               isComplete: false,
               shouldFilter: false,
+              progressTaskCountConfirmed: false,
+              progressReadFailed: true,
               courseScore: '--',
               chapterQuiz: '--',
               ranking: '--',
@@ -4448,6 +4478,7 @@
                   totalTasks = jobData.publishJobNum || jobData.job || 0;
                   completedTasks = jobData.job || 0;
                   completionRate = jobData.jobPer ? `${jobData.jobPer}%` : '0%';
+                  progressTaskCountConfirmed = true;
 
                   // AI实践
                   const aiEvaluateReachCount = jobData.aiEvaluateReachCount !== undefined ? jobData.aiEvaluateReachCount : '--';
@@ -4940,7 +4971,10 @@
         }
       };
 
-      const isZeroTaskCourse = (course) => hasCourseProgressTaskCount(course) && Number(course.totalTasks) === 0;
+      const isZeroTaskCourse = (course) => hasCourseProgressTaskCount(course)
+        && Number(course.totalTasks) === 0
+        && course?.progressTaskCountConfirmed === true
+        && course?.progressReadFailed !== true;
       const isOngoingProgressCourse = (course) => {
         if (isZeroTaskCourse(course)) return false;
         const rate = getCourseCompletionRate(course);
@@ -7109,6 +7143,7 @@
 
       vue.onMounted(() => {
         applyThemeMode(settings.value.themeMode);
+        syncExamAutoPreviewPreference(settings.value.examAutoFullPreviewEnabled);
         cleanupDashboardCache();
         hydrateShortTermCache();
         cacheCleanupTimer = setInterval(cleanupDashboardCache, DASHBOARD_CACHE_TTL);
