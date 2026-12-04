@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通作业/考试/任务列表（优化版）
 // @namespace    https://github.com/Cooanyh
-// @version      2.6.0-beta.12
+// @version      2.6.0
 // @author       甜檸Cirtron (lcandy2); Modified by Coren
 // @description  【优化版】支持作业、考试与课程任务快速查看；提供深浅色主题、KPI概览、全局搜索、作业直达答题页、考试自动整卷预览、轻量/定时同步与配置导入导出。
 // @license      AGPL-3.0-or-later
@@ -6480,7 +6480,7 @@
               vue.createVNode('button', { class: 'back-btn', onClick: backToDashboard }, '← 返回工作台'),
               vue.createVNode('div', { class: 'cx-topbar-title' }, [
                 '工作台设置',
-                vue.createVNode('span', { class: 'cx-version-pill' }, 'v2.6.0-beta.12')
+                vue.createVNode('span', { class: 'cx-version-pill' }, 'v2.6.0')
               ])
             ]),
             vue.createVNode('div', { class: 'cx-topbar-actions' }, [
@@ -10427,7 +10427,7 @@
                 vue.createVNode("div", { class: "cx-topbar-title" }, [
                   cxIcon("user", 16),
                   `${greeting.value}，${userName.value}`,
-                  vue.createVNode("span", { class: "cx-version-pill" }, "v2.6.0-beta.12")
+                  vue.createVNode("span", { class: "cx-version-pill" }, "v2.6.0")
                 ]),
                 vue.createVNode("span", { class: "cx-topbar-date" }, dateInfo.value)
               ]),
