@@ -1,5 +1,10 @@
 # 更新日志
 
+## v2.6.0-beta.11
+
+- 【修复】**彻底修复深浅色切换浏览器崩溃（`STATUS_BREAKPOINT`）**：移除在跨域 `iframe` 与父页面同步时触发 Chromium 合成器崩溃的 `document.startViewTransition`，改用纯 GPU 合成的圆形扩散波纹层（`#cx-theme-transition-ripple` + WAAPI `clip-path: circle()`），零崩溃且保持从点击按钮中心圆形扩散的过渡效果。
+- 【修复】**补全外层学习通侧边栏深色适配**：新增运行时布局探测 `tagHostLayoutNodes()`，自动识别包裹头像区、菜单列表与底部 `<<` 折叠栏的窄边栏容器（`data-cx-host-sidebar="1"`）及顶部导航栏（`data-cx-host-header="1"`），彻底清除残留的蓝色块与选中条。
+
 ## v2.6.0-beta.10
 
 - 【新增】**深浅色圆形扩散切换动画**：点击顶栏或设置页主题切换按钮时，通过 View Transitions API 从按钮中心圆形扩散切换全页主题（自动同步外层学习通页面坐标并在不支持或开启减弱动态效果时平滑降级）。

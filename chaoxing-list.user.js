@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通作业/考试/任务列表（优化版）
 // @namespace    https://github.com/Cooanyh
-// @version      2.6.0-beta.10
+// @version      2.6.0-beta.11
 // @author       甜檸Cirtron (lcandy2); Modified by Coren
 // @description  【优化版】支持作业、考试与课程任务快速查看；提供深浅色主题、KPI概览、全局搜索、作业直达答题页、考试自动整卷预览、轻量/定时同步与配置导入导出。
 // @license      AGPL-3.0-or-later
@@ -295,36 +295,57 @@
     } catch {}
     return null;
   };
-  const runCircularThemeTransition = (origin, commitFn) => {
+  const runCircularThemeTransition = (origin, commitFn, targetTheme = 'dark') => {
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
-    if (!origin || reduced || typeof document.startViewTransition !== 'function') {
+    if (!origin || reduced || !document.body) {
       commitFn();
       return;
     }
     try {
+      const prevRipple = document.getElementById('cx-theme-transition-ripple');
+      if (prevRipple) prevRipple.remove();
       const w = window.innerWidth || document.documentElement.clientWidth || 1280;
       const h = window.innerHeight || document.documentElement.clientHeight || 800;
       const endRadius = Math.hypot(Math.max(origin.x, w - origin.x), Math.max(origin.y, h - origin.y));
-      const transition = document.startViewTransition(() => {
-        commitFn();
-      });
-      transition?.ready?.then(() => {
-        try {
-          document.documentElement.animate(
-            {
-              clipPath: [
-                `circle(0px at ${origin.x}px ${origin.y}px)`,
-                `circle(${endRadius}px at ${origin.x}px ${origin.y}px)`
-              ]
-            },
-            {
-              duration: 460,
-              easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-              pseudoElement: '::view-transition-new(root)'
-            }
-          );
-        } catch {}
-      }).catch(() => {});
+      const ripple = document.createElement('div');
+      ripple.id = 'cx-theme-transition-ripple';
+      const fill = targetTheme === 'dark' ? '#0b0d12' : '#f8f9fb';
+      const ring = targetTheme === 'dark' ? 'rgba(96, 165, 250, 0.16)' : 'rgba(37, 99, 235, 0.12)';
+      ripple.style.cssText = `position:fixed;inset:0;pointer-events:none;z-index:2147483645;will-change:clip-path,opacity;background:radial-gradient(circle at ${origin.x}px ${origin.y}px, ${fill} 0%, ${fill} 92%, ${ring} 100%);clip-path:circle(0px at ${origin.x}px ${origin.y}px);`;
+      document.body.appendChild(ripple);
+
+      let committed = false;
+      const finalize = () => {
+        if (!committed) {
+          committed = true;
+          commitFn();
+        }
+        if (typeof ripple.animate === 'function') {
+          const fade = ripple.animate([{ opacity: 0.94 }, { opacity: 0 }], { duration: 180, easing: 'ease-out', fill: 'forwards' });
+          if (fade && typeof fade.finished?.then === 'function') {
+            fade.finished.then(() => ripple.remove()).catch(() => ripple.remove());
+            return;
+          }
+        }
+        setTimeout(() => ripple.remove(), 190);
+      };
+
+      if (typeof ripple.animate === 'function') {
+        const expand = ripple.animate(
+          [
+            { clipPath: `circle(0px at ${origin.x}px ${origin.y}px)` },
+            { clipPath: `circle(${endRadius}px at ${origin.x}px ${origin.y}px)` }
+          ],
+          { duration: 280, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' }
+        );
+        if (expand && typeof expand.finished?.then === 'function') {
+          expand.finished.then(finalize).catch(finalize);
+        } else {
+          setTimeout(finalize, 290);
+        }
+      } else {
+        finalize();
+      }
     } catch {
       commitFn();
     }
@@ -354,7 +375,7 @@
       }
     };
     if (shouldAnimate) {
-      runCircularThemeTransition(origin, commit);
+      runCircularThemeTransition(origin, commit, resolved);
     } else {
       commit();
     }
@@ -642,14 +663,6 @@
       const hostStyle = document.createElement('style');
       hostStyle.id = 'cx-host-dark-style';
       hostStyle.textContent = `
-        ::view-transition-old(root),
-        ::view-transition-new(root) {
-          animation: none;
-          mix-blend-mode: normal;
-        }
-        ::view-transition-old(root) { z-index: 1; }
-        ::view-transition-new(root) { z-index: 2147483646; }
-
         html[data-cx-theme="dark"],
         html[data-cx-theme="dark"] body {
           color-scheme: dark !important;
@@ -689,8 +702,11 @@
         html[data-cx-theme="dark"] .space_top,
         html[data-cx-theme="dark"] .headerBox,
         html[data-cx-theme="dark"] .topbar,
-        html[data-cx-theme="dark"] header {
+        html[data-cx-theme="dark"] header,
+        html[data-cx-theme="dark"] [data-cx-host-header="1"],
+        html[data-cx-theme="dark"] [data-cx-host-header="1"] > div {
           background: #12151c !important;
+          background-color: #12151c !important;
           background-image: none !important;
           color: #f3f4f6 !important;
           border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
@@ -717,13 +733,22 @@
         html[data-cx-theme="dark"] .left-menu,
         html[data-cx-theme="dark"] .user-info,
         html[data-cx-theme="dark"] .userInfo,
-        html[data-cx-theme="dark"] .personal-info {
+        html[data-cx-theme="dark"] .personal-info,
+        html[data-cx-theme="dark"] [data-cx-host-sidebar="1"] {
           background: #12151c !important;
+          background-color: #12151c !important;
           background-image: none !important;
           color: #d1d5db !important;
           border-color: rgba(255, 255, 255, 0.08) !important;
           box-shadow: none !important;
         }
+        html[data-cx-theme="dark"] [data-cx-host-sidebar="1"] :is(div, section, nav, header, footer, ul, li, a, button, p, span) {
+          background-color: transparent !important;
+          background-image: none !important;
+          border-color: rgba(255, 255, 255, 0.08) !important;
+          box-shadow: none !important;
+        }
+        html[data-cx-theme="dark"] [data-cx-host-sidebar="1"] :is(a, h1, h2, h3, h4, h5, p, span),
         html[data-cx-theme="dark"] .leftnav a,
         html[data-cx-theme="dark"] .left_nav a,
         html[data-cx-theme="dark"] .menubar a,
@@ -741,20 +766,25 @@
         html[data-cx-theme="dark"] .header span {
           color: #e5e7eb !important;
         }
+        html[data-cx-theme="dark"] [data-cx-host-sidebar="1"] :is(a, li):hover,
         html[data-cx-theme="dark"] .menubar a:hover,
         html[data-cx-theme="dark"] .menu-list li:hover,
         html[data-cx-theme="dark"] ul.menu-list-ul li a:hover,
         html[data-cx-theme="dark"] ul.funclistul li a:hover {
-          background: rgba(255, 255, 255, 0.06) !important;
+          background-color: rgba(255, 255, 255, 0.06) !important;
           color: #ffffff !important;
         }
+        html[data-cx-theme="dark"] [data-cx-host-sidebar="1"] :is(a.cur, a.active, a.on, a.selected, li.cur, li.active, li.on, li.selected, [class*="active"], [class*="selected"], [class*="cur"]),
         html[data-cx-theme="dark"] .menubar a.cur,
         html[data-cx-theme="dark"] .menubar a.active,
         html[data-cx-theme="dark"] .menu-list li.active,
         html[data-cx-theme="dark"] .menu-list li.cur,
         html[data-cx-theme="dark"] ul.menu-list-ul li.cur a,
         html[data-cx-theme="dark"] ul.funclistul li.cur a {
-          background: rgba(96, 165, 250, 0.16) !important;
+          background-color: rgba(96, 165, 250, 0.16) !important;
+          color: #93c5fd !important;
+        }
+        html[data-cx-theme="dark"] [data-cx-host-sidebar="1"] :is(a.cur, a.active, li.cur, li.active, [class*="active"], [class*="cur"]) :is(span, h3, h5) {
           color: #93c5fd !important;
         }
         html[data-cx-theme="dark"] .space_opt a.manageBtn {
@@ -781,6 +811,53 @@
       (document.head || document.documentElement).appendChild(hostStyle);
     }
 
+    const tagHostLayoutNodes = () => {
+      try {
+        const anchor = document.querySelector('div.menubar[role="menubar"], ul.menu-list-ul, ul.funclistul, #first1000000, #first_chaoxing_assignment_dashboard');
+        if (anchor) {
+          let cur = anchor;
+          let sidebarRoot = anchor;
+          while (cur && cur.parentElement && cur.parentElement !== document.body && cur.parentElement !== document.documentElement) {
+            const p = cur.parentElement;
+            const rect = p.getBoundingClientRect?.();
+            if (rect && rect.width > 0 && rect.width < 360 && !p.querySelector?.('iframe')) {
+              sidebarRoot = p;
+              cur = p;
+            } else {
+              break;
+            }
+          }
+          sidebarRoot?.setAttribute?.('data-cx-host-sidebar', '1');
+        }
+        const winW = window.innerWidth || 1000;
+        const candidates = document.querySelectorAll('body > div, body > header, .box > div, .main > div');
+        for (const el of candidates) {
+          if (el.getAttribute('data-cx-host-header') === '1') continue;
+          const r = el.getBoundingClientRect?.();
+          if (r && r.top <= 8 && r.height >= 36 && r.height <= 96 && r.width >= winW * 0.6 && !el.querySelector?.('iframe')) {
+            el.setAttribute('data-cx-host-header', '1');
+          }
+        }
+      } catch {}
+    };
+
+    tagHostLayoutNodes();
+    setTimeout(tagHostLayoutNodes, 400);
+    setTimeout(tagHostLayoutNodes, 1500);
+    if (typeof MutationObserver === 'function' && !window.__cxHostLayoutObserver) {
+      let tagTimer = null;
+      const obs = new MutationObserver(() => {
+        if (tagTimer) return;
+        tagTimer = setTimeout(() => {
+          tagTimer = null;
+          tagHostLayoutNodes();
+        }, 120);
+      });
+      window.__cxHostLayoutObserver = obs;
+      obs.observe(document.documentElement || document, { childList: true, subtree: true });
+      setTimeout(() => { try { obs.disconnect(); } catch {} }, 15000);
+    }
+
     const readHostMode = () => {
       try { return localStorage.getItem(HOST_THEME_STORAGE_KEY) || 'system'; } catch { return 'system'; }
     };
@@ -791,7 +868,7 @@
         const frame = document.querySelector('iframe#frame_content, iframe[src*="chaoxing-dashboard"], iframe');
         const rect = frame?.getBoundingClientRect?.();
         const hostOrigin = rect ? { x: rect.left + origin.x, y: rect.top + origin.y } : origin;
-        runCircularThemeTransition(hostOrigin, commit);
+        runCircularThemeTransition(hostOrigin, commit, resolved);
       } else {
         commit();
       }
@@ -6356,7 +6433,7 @@
               vue.createVNode('button', { class: 'back-btn', onClick: backToDashboard }, '← 返回工作台'),
               vue.createVNode('div', { class: 'cx-topbar-title' }, [
                 '工作台设置',
-                vue.createVNode('span', { class: 'cx-version-pill' }, 'v2.6.0-beta.10')
+                vue.createVNode('span', { class: 'cx-version-pill' }, 'v2.6.0-beta.11')
               ])
             ]),
             vue.createVNode('div', { class: 'cx-topbar-actions' }, [
@@ -6921,13 +6998,6 @@
             --cx-scrollbar-thumb: rgba(255, 255, 255, 0.16);
             --cx-scrollbar-thumb-hover: rgba(255, 255, 255, 0.28);
           }
-          ::view-transition-old(root),
-          ::view-transition-new(root) {
-            animation: none;
-            mix-blend-mode: normal;
-          }
-          ::view-transition-old(root) { z-index: 1; }
-          ::view-transition-new(root) { z-index: 2147483646; }
           html, body {
             width: 100% !important;
             max-width: 100vw !important;
@@ -10310,7 +10380,7 @@
                 vue.createVNode("div", { class: "cx-topbar-title" }, [
                   cxIcon("user", 16),
                   `${greeting.value}，${userName.value}`,
-                  vue.createVNode("span", { class: "cx-version-pill" }, "v2.6.0-beta.10")
+                  vue.createVNode("span", { class: "cx-version-pill" }, "v2.6.0-beta.11")
                 ]),
                 vue.createVNode("span", { class: "cx-topbar-date" }, dateInfo.value)
               ]),
