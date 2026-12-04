@@ -2570,7 +2570,11 @@
   };
 
   const tryOpenPcpickActive = (activeId) => {
-    if (!activeId) return false;
+    const exactActiveId = String(activeId || '').trim();
+    if (!exactActiveId) return false;
+    const escapedId = exactActiveId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const exactOnclickRe = new RegExp(`activeDetail\\(\\s*['"]?${escapedId}['"]?\\s*(?:,|\\))`);
+    const tokenOnclickRe = new RegExp(`(?:^|[^\\d])${escapedId}(?:$|[^\\d])`);
     const docs = [document];
     try {
       document.querySelectorAll('iframe').forEach((frame) => {
@@ -2578,10 +2582,25 @@
       });
     } catch {}
     for (const doc of docs) {
-      const target = doc.querySelector(`[onclick*="activeDetail(${activeId}"]`)
-        || doc.querySelector(`[onclick*="${activeId}"]`)
-        || doc.querySelector(`[data-activeid="${activeId}"]`)
-        || doc.querySelector(`#active_${activeId}`);
+      let target = doc.querySelector(`[data-activeid="${exactActiveId}"], #active_${exactActiveId}`);
+      if (!target) {
+        const detailCandidates = doc.querySelectorAll('[onclick*="activeDetail("]');
+        for (const el of detailCandidates) {
+          if (exactOnclickRe.test(el.getAttribute('onclick') || '')) {
+            target = el;
+            break;
+          }
+        }
+      }
+      if (!target) {
+        const onclickCandidates = doc.querySelectorAll('[onclick]');
+        for (const el of onclickCandidates) {
+          if (tokenOnclickRe.test(el.getAttribute('onclick') || '')) {
+            target = el;
+            break;
+          }
+        }
+      }
       if (target) {
         const pageWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
         const origOpen = pageWin?.open;
@@ -6181,17 +6200,64 @@
         return freshTasks;
       };
 
+      const syncExamsToTodo = (exams) => {
+        const list = Array.isArray(exams) ? exams : [];
+        const seenKeys = new Set();
+        const pendingExams = [];
+        for (const e of list) {
+          if (e.finished || e.expired) continue;
+          const key = e.examId || e.title;
+          if (key && seenKeys.has(key)) continue;
+          if (key) seenKeys.add(key);
+          const info = e.timeLeft || '';
+          pendingExams.push({
+            ...e,
+            course: e.course || '考试课程',
+            info,
+            isUrgent: isTodoItemUrgent({ ...e, info })
+          });
+        }
+        todoItems.value = [...todoItems.value.filter(item => item.isActivity || item.type !== '考试'), ...pendingExams]
+          .sort(compareTodoItemsByDeadline);
+        scheduleDeadlineReminderEvaluation();
+      };
+
       // 获取考试数据
       const loadExamData = async () => {
         loading.value.exam = true;
+        let freshExams = [];
+        const seenExamKeys = new Set();
+        let anySucceeded = false;
         try {
           const res = await fetch('https://mooc1-api.chaoxing.com/exam-ans/exam/phone/examcode');
           const text = await res.text();
           const parser = new DOMParser();
           const doc = parser.parseFromString(text, 'text/html');
-          examItems.value = extractExams(doc);
-          scheduleDeadlineReminderEvaluation();
+          for (const e of extractExams(doc)) {
+            const key = e.examId || e.title;
+            if (key && seenExamKeys.has(key)) continue;
+            if (key) seenExamKeys.add(key);
+            freshExams.push(e);
+          }
+          anySucceeded = true;
         } catch (e) { console.error('[仪表盘] 获取考试失败:', e); }
+        try {
+          const res2 = await fetch(API_EXAM_LIST);
+          const text2 = await res2.text();
+          const parser2 = new DOMParser();
+          const doc2 = parser2.parseFromString(text2, 'text/html');
+          for (const e of extractExamsFromTable(doc2)) {
+            const key = e.examId || e.title;
+            if (key && seenExamKeys.has(key)) continue;
+            if (key) seenExamKeys.add(key);
+            freshExams.push(e);
+          }
+          anySucceeded = true;
+        } catch (e) { console.error('[仪表盘] 获取考试列表补充失败:', e); }
+        if (anySucceeded) {
+          examItems.value = freshExams;
+          syncExamsToTodo(freshExams);
+        }
         loading.value.exam = false;
       };
 
