@@ -1,47 +1,53 @@
-# 学习通作业 / 考试 / 待办列表
+# 学习通作业 / 考试 / 任务列表（优化版）
 
-![版本](https://img.shields.io/badge/版本-2.5.1-blue?style=flat-square) ![许可证](https://img.shields.io/badge/协议-AGPL--3.0-green?style=flat-square) [![修改者](https://img.shields.io/badge/修改者-Coren-orange?style=flat-square)](https://github.com/Cooanyh) ![原作者](https://img.shields.io/badge/原作者-甜檸Cirtron-ff69b4?style=flat-square)
+![版本](https://img.shields.io/badge/版本-2.6.0-blue?style=flat-square) ![许可证](https://img.shields.io/badge/协议-AGPL--3.0-green?style=flat-square) [![修改者](https://img.shields.io/badge/修改者-Coren-orange?style=flat-square)](https://github.com/Cooanyh) ![原作者](https://img.shields.io/badge/原作者-甜檸Cirtron-ff69b4?style=flat-square)
 
-> 面向超星学习通网页版的用户脚本，用于汇总待办、作业、考试、课程任务和课程进度。
+> 面向超星学习通网页版的用户脚本，提供 Linear 精密桌面工作台体验，集中汇总待办、作业、考试、课程任务与课程进度，支持全页深浅色模式、直达跳转与低风控同步。
 
-本项目基于 [lcandy2/chaoxing-assignment](https://github.com/lcandy2/user.js/tree/main/websites/chaoxing.com/chaoxing-assignment) 修改。
+本项目基于 [lcandy2/chaoxing-assignment](https://github.com/lcandy2/user.js/tree/main/websites/chaoxing.com/chaoxing-assignment) 优化重构。
 
-## 功能
+## 核心功能
 
-- **学习仪表盘**：集中查看待办、全部作业、全部考试、课程任务和课程进度。
-- **课程任务识别**：汇总课堂活动与任务引擎计划，并提供分类筛选、按课程忽略和手动重试。
-- **读取状态提示**：检测到课程列表、任务接口或响应格式异常时显示提醒，避免将不完整结果当作空列表。
-- **任务管理**：待办可跨类别按截止时间排序；临近截止时会在页面内提醒，可选浏览器系统通知；支持短时缓存。
+- **Linear 精密桌面工作台**：54px 顶栏搭配 4 项 KPI 概览卡、主工作区与「24h 紧急焦点 / 课程进度」双栏布局，视觉清爽、信息密度均衡。
+- **全页面深浅色模式**：支持浅色、深色与跟随系统，自动同步适配学习通外层主框架（`i.chaoxing.com` / `i.mooc.chaoxing.com` 顶栏与侧边栏），切换时提供以主题按钮为圆心的实时内容圆形扩散动画。
+- **`Ctrl+K` 全局搜索与分类筛选**：支持跨待办、作业、考试、课程任务与课程进度的分组检索；课程任务提供固定类别列与动态二级分类胶囊标签，默认聚焦未完成任务（可在设置中调整）。
+- **免拦截直达与考试整卷预览**：支持作业直接解析并打开做题/查看页；支持讨论、分组、问卷等活动免浏览器二次弹窗拦截直达；进入考试作答页自动触发「整卷预览」。
+- **低风控同步与缓存体系**：短时缓存（5 分钟）与定时同步默认开启，支持「轻量刷新」快速同步作业与考试，课程活动采用两阶段并发限速抓取并内置 429/验证码自适应退避与熔断保护。
+- **课程管理与配置备份**：支持课程忽略弹窗 `Shift` 区间连选、0 任务点课程一次提醒一键隐藏、JSON 配置导出/导入。
+- **聚光灯新手引导与帮助中心**：首次进入自动以模拟数据展示 6 步高亮新手引导，设置页内提供「帮助与指南」（支持重看引导与高频 Q&A）。
 
 ## 安装
 
 1. 安装用户脚本管理器，例如 [ScriptCat](https://scriptcat.org/) 或 [Tampermonkey](https://www.tampermonkey.net/)。
-2. 在浏览器中打开[当前版本脚本](https://raw.githubusercontent.com/Cooanyh/chaoxing-list/main/chaoxing-list.user.js)，按管理器提示完成安装。
-3. 登录[学习通网页版](https://i.chaoxing.com/)并刷新页面。
+2. 在浏览器中打开[当前正式版脚本](https://raw.githubusercontent.com/Cooanyh/chaoxing-list/main/chaoxing-list.user.js)，按管理器提示完成安装。
+3. 登录[学习通网页版](https://i.chaoxing.com/)并刷新页面（首次安装后请允许脚本读取所需学习通接口权限）。
 
-## 使用
+## 使用与提示
 
-脚本会在学习通页面菜单中添加“学习仪表盘”入口。打开后可查看待办、作业、考试、课程任务和课程进度。
+脚本会在学习通页面左侧菜单自动添加并打开「学习仪表盘」。
 
-### 读取异常与重试
+- **快捷检索**：按下 `Ctrl+K`（macOS 为 `Cmd+K`）快速唤起全局搜索面板。
+- **直达异常回退**：若直达解析失败，会自动回退打开课程对应列表页；若讨论/问卷提示新标签页被拦截，请点击地址栏右侧允许当前站点弹窗。
+- **读取异常与重试**：课程任务出现「读取不完整」横幅时，点击「重试读取」即可手动补抓；课程列表读取失败时会保留已有缓存结果，不会误覆盖为空列表。
 
-课程任务卡片出现“读取不完整”时，点击“重试读取”。重试期间旧提醒会暂时隐藏；读取结束后，如果仍检测到接口失败、响应格式异常或任务计划数不匹配，提醒会再次显示。课程列表整体读取失败时会显示错误提示，已有仪表盘缓存会保留。
+## 界面预览（模拟数据演示）
 
-> 提示：脚本根据接口错误、响应格式和任务计划数等信号判断读取异常。若平台返回格式正常、但内容本身已经缺项，脚本不一定能自动发现；遇到疑似遗漏时请核对课程页面。
+| 浅色工作台 | 深色工作台（课程任务分类） |
+| :---: | :---: |
+| ![浅色工作台](docs/images/dashboard-light.png) | ![深色工作台](docs/images/dashboard-dark.png) |
 
-## 界面预览
+| 双栏设置中心 |
+| :---: |
+| ![双栏设置中心](docs/images/settings-panel.png) |
 
-![学习通界面示例 1](https://scriptcat.org/api/v2/resource/image/CJar7GQA4h0iuPQh)
-![学习通界面示例 2](https://scriptcat.org/api/v2/resource/image/ljjGzJdbJzVuZCjk)
-![学习通界面示例 3](https://scriptcat.org/api/v2/resource/image/Hfz6p09FAGd23m8F)
+## 更新记录与历史归档
 
-## 更新记录
-
-当前版本为 v2.5.1，优化首次启用稳定性、临近任务提醒和窄屏仪表盘适配。完整版本历史见 [CHANGELOG.md](CHANGELOG.md)。
+- 当前正式版本为 **v2.6.0**，完整版本变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+- 如需回退旧版本（如 `v2.5.1`、`v2.3.0`），可在 [archive/](archive/README.md) 目录获取对应完整快照。
 
 ## 问题反馈
 
-请通过 [GitHub Issues](https://github.com/Cooanyh/chaoxing-list/issues) 提交问题，并注明脚本版本、页面类型和提示内容。提交截图或响应数据前，请移除账号、Cookie、密码以及课程链接中的 `enc` 等敏感信息。
+请通过 [GitHub Issues](https://github.com/Cooanyh/chaoxing-list/issues) 提交问题，并注明脚本版本、浏览器与管理器类型及控制台报错或提示内容。提交截图或响应数据前，请移除账号、Cookie、密码以及课程链接中的 `enc` 等敏感信息。
 
 ## 许可证与致谢
 
