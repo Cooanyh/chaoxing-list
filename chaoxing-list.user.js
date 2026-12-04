@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通作业/考试/任务列表（优化版）
 // @namespace    https://github.com/Cooanyh
-// @version      2.6.0-beta.3
+// @version      2.6.0-beta.4
 // @author       甜檸Cirtron (lcandy2); Modified by Coren
 // @description  【优化版】支持作业、考试与课程任务快速查看；提供深浅色主题、KPI概览、全局搜索、作业直达答题页、考试自动整卷预览、轻量/定时同步与配置导入导出。
 // @license      AGPL-3.0-or-later
@@ -240,15 +240,16 @@
     otherTaskTypes: [],
     deadlineReminderEnabled: true,
     deadlineBrowserNotificationEnabled: false,
-    shortTermCacheEnabled: false,
+    shortTermCacheEnabled: true,
     dynamicIgnoreRules: { homework: false, exam: false, activities: false, progress: false },
     settingsHintSeen: false,
     courseIgnoreHintSeen: false,
     themeMode: 'system',
+    tabBadgeCountMode: 'pending',
     directHomeworkJumpEnabled: true,
     examAutoFullPreviewEnabled: true,
     lightRefreshEnabled: true,
-    scheduledSyncEnabled: false,
+    scheduledSyncEnabled: true,
     scheduledSyncTimes: ['08:00', '12:00', '18:00', '21:00']
   });
   const CORE_TASK_TYPES = new Set(['作业', '视频/任务点', 'AI实践', '任务引擎', '分组讨论', '分组任务', '测验', '随堂练习', '考试']);
@@ -5599,7 +5600,7 @@
         vue.createVNode('div', { class: 'cx-setting-control' }, [controlVNode])
       ]);
 
-      const renderSettingsView = () => {
+      const renderSettingsView = (reminderBannerVNode = null) => {
         ignoredVersion.value;
         const navItems = [
           { key: 'general', icon: 'settings', label: '常规与外观' },
@@ -5615,7 +5616,7 @@
               vue.createVNode('button', { class: 'back-btn', onClick: backToDashboard }, '← 返回工作台'),
               vue.createVNode('div', { class: 'cx-topbar-title' }, [
                 '工作台设置',
-                vue.createVNode('span', { class: 'cx-version-pill' }, 'v2.6.0-beta.3')
+                vue.createVNode('span', { class: 'cx-version-pill' }, 'v2.6.0-beta.4')
               ])
             ]),
             vue.createVNode('div', { class: 'cx-topbar-actions' }, [
@@ -5623,6 +5624,8 @@
               vue.createVNode('button', { class: 'external-link-btn', onClick: openConfigImportDialog }, [cxIcon('download', 14), '导入配置'])
             ])
           ]),
+
+          reminderBannerVNode,
 
           vue.createVNode('div', { class: 'cx-settings-shell' }, [
             vue.createVNode('aside', { class: 'cx-settings-nav' }, navItems.map(item =>
@@ -5676,6 +5679,20 @@
                   vue.createVNode('p', null, '管理待办分类展示与临近截止提醒方式。')
                 ]),
                 vue.createVNode('section', { class: 'cx-settings-card' }, [
+                  renderSettingsRow(
+                    '首页 Tab 数量徽标',
+                    (settings.value.tabBadgeCountMode || 'pending') === 'pending'
+                      ? '默认仅统计待办/未完成任务数，与顶部 KPI 保持一致。'
+                      : '显示各分类下的全部任务总数（含已完成与已结束）。',
+                    vue.createVNode('div', { class: 'cx-segmented-control' }, [
+                      { key: 'pending', label: '仅未完成' },
+                      { key: 'all', label: '全部任务' }
+                    ].map(opt => vue.createVNode('button', {
+                      type: 'button',
+                      class: `cx-segment-btn ${(settings.value.tabBadgeCountMode || 'pending') === opt.key ? 'active' : ''}`,
+                      onClick: () => updateSetting('tabBadgeCountMode', opt.key)
+                    }, opt.label)))
+                  ),
                   renderSettingsRow(
                     '展示分类',
                     `当前策略：${getOtherTasksSummary()}（隐藏类型仍会触发临近提醒）`,
@@ -8157,18 +8174,150 @@
           :root[data-cx-theme="dark"] .badge.status-warning { color: #fcd34d; }
           :root[data-cx-theme="dark"] .badge.status-urgent { color: #fca5a5; }
           :root[data-cx-theme="dark"] .badge.status-done { color: #86efac; }
-          /* 临近提醒浮层改为右下角不遮挡 */
-          .deadline-reminder-banner {
+          /* 文档流内临近截止提醒条（显眼且零遮挡） */
+          .deadline-reminder-banner.is-inflow {
+            position: relative !important;
             top: auto !important;
             left: auto !important;
-            right: 20px !important;
-            bottom: 20px !important;
+            right: auto !important;
+            bottom: auto !important;
             transform: none !important;
-            width: min(440px, calc(100vw - 32px)) !important;
+            width: 100% !important;
+            margin-top: 10px;
+            padding: 9px 14px !important;
+            border-radius: 10px !important;
+            border: 1px solid rgba(245, 158, 11, 0.38) !important;
+            border-left: 3px solid #f59e0b !important;
+            background: rgba(245, 158, 11, 0.09) !important;
+            color: var(--cx-text) !important;
+            box-shadow: none !important;
+          }
+          :root[data-cx-theme="dark"] .deadline-reminder-banner.is-inflow {
+            background: rgba(245, 158, 11, 0.14) !important;
+          }
+          .deadline-reminder-banner-icon { color: #d97706 !important; display: inline-flex; align-items: center; }
+          .deadline-reminder-banner-button {
+            background: #d97706 !important;
+            color: #fff !important;
+            border-radius: 7px !important;
+            padding: 5px 11px !important;
+            font-size: 12px !important;
+            font-weight: 600 !important;
+          }
+          .deadline-reminder-banner-close {
+            color: var(--cx-text-muted) !important;
+            display: inline-flex !important;
+            align-items: center;
+            justify-content: center;
+            width: 24px;
+            height: 24px;
+            border-radius: 6px;
+          }
+          .deadline-reminder-banner-close:hover { background: var(--cx-surface-hover); color: var(--cx-text) !important; }
+          /* 统一全部弹窗 / 悬浮窗 / 详情页 / 引导条 */
+          .confirm-overlay, .deadline-reminder-overlay {
+            background: rgba(11, 13, 18, 0.56) !important;
+            backdrop-filter: blur(4px) !important;
+          }
+          .confirm-dialog, .course-ignore-dialog, .other-tasks-dialog, .bulk-ignore-dialog, .deadline-reminder-dialog {
+            background: var(--cx-card) !important;
+            color: var(--cx-text) !important;
+            border: 1px solid var(--cx-border) !important;
+            border-radius: 14px !important;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.28) !important;
+          }
+          .deadline-reminder-dialog-header, .deadline-reminder-dialog-footer {
+            border-color: var(--cx-border) !important;
+            background: var(--cx-card) !important;
+          }
+          .deadline-reminder-dialog-header h2, .confirm-title { color: var(--cx-text) !important; }
+          .deadline-reminder-dialog-header p, .deadline-reminder-dialog-footer span, .confirm-hint { color: var(--cx-text-muted) !important; }
+          .deadline-reminder-item, .confirm-list-item, .course-ignore-option, .other-task-all-option, .bulk-ignore-preview, .bulk-ignore-preview-item, .reminder-diagnostic-item {
+            background: var(--cx-surface-subtle) !important;
+            border: 1px solid var(--cx-border) !important;
+            color: var(--cx-text) !important;
+            border-radius: 9px !important;
+          }
+          .deadline-reminder-item-title, .bulk-ignore-preview-name, .reminder-diagnostic-heading strong { color: var(--cx-text) !important; }
+          .deadline-reminder-item-course, .bulk-ignore-preview-course, .reminder-diagnostic-meta, .reminder-diagnostic-reason { color: var(--cx-text-muted) !important; }
+          .confirm-ok-btn, .deadline-reminder-ack-button {
+            background: var(--cx-accent) !important;
+            color: #fff !important;
+            border: 1px solid var(--cx-accent) !important;
+            border-radius: 8px !important;
+            font-weight: 500 !important;
+          }
+          .confirm-cancel-btn, .deadline-reminder-mute-button {
+            background: var(--cx-surface-subtle) !important;
+            color: var(--cx-text-secondary) !important;
+            border: 1px solid var(--cx-border) !important;
+            border-radius: 8px !important;
+          }
+          .deadline-reminder-go-button {
+            background: #d97706 !important;
+            color: #fff !important;
+            border-radius: 8px !important;
+          }
+          .progress-tooltip, .progress-tooltip-portal {
             background: var(--cx-card-elevated) !important;
             color: var(--cx-text) !important;
-            border: 1px solid rgba(245, 158, 11, 0.45) !important;
-            box-shadow: 0 12px 36px rgba(0, 0, 0, 0.18) !important;
+            border: 1px solid var(--cx-border) !important;
+            border-radius: 12px !important;
+            box-shadow: 0 16px 40px rgba(0, 0, 0, 0.24) !important;
+          }
+          .progress-tooltip .tooltip-title, .progress-tooltip-portal .tooltip-title,
+          .progress-tooltip .activity-group-title, .progress-tooltip-portal .activity-group-title,
+          .progress-tooltip .activity-name, .progress-tooltip-portal .activity-name {
+            color: var(--cx-text) !important;
+          }
+          .progress-tooltip .tooltip-row, .progress-tooltip-portal .tooltip-row,
+          .progress-tooltip .tooltip-activities-section, .progress-tooltip-portal .tooltip-activities-section {
+            border-color: var(--cx-divider) !important;
+          }
+          .progress-tooltip .tooltip-row .label, .progress-tooltip-portal .tooltip-row .label,
+          .progress-tooltip .tooltip-loading, .progress-tooltip-portal .tooltip-loading,
+          .progress-tooltip .tooltip-no-activities, .progress-tooltip-portal .tooltip-no-activities {
+            color: var(--cx-text-muted) !important;
+          }
+          .progress-tooltip .activity-item, .progress-tooltip-portal .activity-item {
+            background: var(--cx-surface-subtle) !important;
+            border: 1px solid var(--cx-divider) !important;
+          }
+          .settings-onboarding, .course-ignore-onboarding {
+            background: var(--cx-card) !important;
+            color: var(--cx-text) !important;
+            border: 1px solid var(--cx-border) !important;
+            border-radius: 12px !important;
+            box-shadow: var(--cx-shadow) !important;
+          }
+          .settings-toast {
+            background: var(--cx-card-elevated) !important;
+            color: var(--cx-text) !important;
+            border: 1px solid var(--cx-border) !important;
+            border-radius: 10px !important;
+            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.2) !important;
+          }
+          .detail-view {
+            background: var(--cx-card) !important;
+            border: 1px solid var(--cx-border) !important;
+            border-radius: 12px !important;
+            box-shadow: var(--cx-shadow) !important;
+            margin-top: 10px;
+          }
+          .detail-header, .detail-toolbar {
+            border-color: var(--cx-border) !important;
+            background: var(--cx-card) !important;
+          }
+          .view-btn {
+            background: var(--cx-accent-soft) !important;
+            color: var(--cx-accent) !important;
+            border: 1px solid rgba(37, 99, 235, 0.22) !important;
+            border-radius: 7px !important;
+          }
+          .batch-bar {
+            background: var(--cx-card-elevated) !important;
+            color: var(--cx-text) !important;
+            border: 1px solid var(--cx-border) !important;
           }
           /* 设置页面 Linear 双栏 */
           .cx-settings-page {
@@ -8824,19 +8973,18 @@
           ]);
         };
 
-        const renderDeadlineReminderLayers = () => {
-          const items = deadlineReminderItems.value;
+        const renderDeadlineReminderBanner = () => {
           const bannerItems = deadlineReminderBannerItems.value;
-          if (!items.length && !bannerItems.length) return [];
+          if (!bannerItems.length) return null;
           const bannerText = bannerItems.map(alert => {
             const course = alert.item.course || alert.item.courseName || '课程';
             return `${course} · ${alert.item.title || '待办任务'}（还剩${formatReminderRemaining(alert.deadlineAt - Date.now())}）`;
           }).join('　　｜　　');
-          const banner = bannerItems.length ? vue.createVNode('div', { class: 'deadline-reminder-banner', role: 'status' }, [
-            vue.createVNode('span', { class: 'deadline-reminder-banner-icon', 'aria-hidden': 'true' }, [cxIcon('bell', 16)]),
+          return vue.createVNode('div', { class: 'deadline-reminder-banner is-inflow', role: 'status' }, [
+            vue.createVNode('span', { class: 'deadline-reminder-banner-icon', 'aria-hidden': 'true' }, [cxIcon('bell', 15)]),
             vue.createVNode('div', { class: 'deadline-reminder-banner-viewport' }, [
               vue.createVNode('span', {
-                class: `deadline-reminder-banner-text ${bannerText.length > 58 ? 'is-scrolling' : ''}`
+                class: `deadline-reminder-banner-text ${bannerText.length > 72 ? 'is-scrolling' : ''}`
               }, bannerText)
             ]),
             vue.createVNode('button', {
@@ -8849,17 +8997,24 @@
               'aria-label': '关闭临近提醒横幅',
               title: '关闭横幅',
               onClick: dismissDeadlineReminderBanner
-            }, '×')
-          ]) : null;
-          const dialog = showDeadlineReminderDialog.value && items.length ? vue.createVNode('div', {
+            }, [cxIcon('x', 14)])
+          ]);
+        };
+
+        const renderDeadlineReminderDialog = () => {
+          const items = deadlineReminderItems.value;
+          if (!showDeadlineReminderDialog.value || !items.length) return null;
+          return vue.createVNode('div', {
             class: 'deadline-reminder-overlay',
-            role: 'presentation'
+            role: 'presentation',
+            onClick: acknowledgeDeadlineReminderBatch
           }, [
             vue.createVNode('section', {
               class: 'deadline-reminder-dialog',
               role: 'alertdialog',
               'aria-modal': 'true',
-              'aria-labelledby': 'deadline-reminder-title'
+              'aria-labelledby': 'deadline-reminder-title',
+              onClick: e => e.stopPropagation()
             }, [
               vue.createVNode('div', { class: 'deadline-reminder-dialog-header' }, [
                 vue.createVNode('div', null, [
@@ -8882,33 +9037,33 @@
                 ])
               )),
               vue.createVNode('div', { class: 'deadline-reminder-dialog-footer' }, [
-                  vue.createVNode('span', null, '每个阶段每项任务提醒一次；页面读取到完成状态后会停止后续提醒。'),
+                vue.createVNode('span', null, '每个阶段每项任务提醒一次；页面读取到完成状态后会停止后续提醒。'),
                 vue.createVNode('button', { class: 'deadline-reminder-ack-button', onClick: acknowledgeDeadlineReminderBatch }, '我知道了')
               ])
             ])
-          ]) : null;
-          return [banner, dialog].filter(Boolean);
+          ]);
         };
 
         if (currentView.value === 'settings') {
           return vue.createVNode("div", { class: "dashboard-wrapper" }, [
-            vue.createVNode("div", { class: "main-content" }, [renderSettingsView()]),
-            ...renderDeadlineReminderLayers()
+            vue.createVNode("div", { class: "main-content" }, [renderSettingsView(renderDeadlineReminderBanner())]),
+            renderDeadlineReminderDialog()
           ]);
         }
         if (currentView.value === 'dashboard-loading') {
           return vue.createVNode('div', { class: 'dashboard-wrapper' }, [
             renderDashboardSkeleton(),
-            ...renderDeadlineReminderLayers()
+            renderDeadlineReminderDialog()
           ]);
         }
         if (currentView.value !== 'dashboard') {
           return vue.createVNode("div", { class: "dashboard-wrapper" }, [
             vue.createVNode("div", { class: "main-content" }, [
+              renderDeadlineReminderBanner(),
               renderDetailView(currentView.value)
             ]),
             renderConfirmDialog(),
-            ...renderDeadlineReminderLayers()
+            renderDeadlineReminderDialog()
           ]);
         }
         const dashboardTodoItems = sortItems(filteredTodoItems.value, 'todo', 'urgent');
@@ -8994,7 +9149,7 @@
                 vue.createVNode("div", { class: "cx-topbar-title" }, [
                   cxIcon("user", 16),
                   `${greeting.value}，${userName.value}`,
-                  vue.createVNode("span", { class: "cx-version-pill" }, "v2.6.0-beta.3")
+                  vue.createVNode("span", { class: "cx-version-pill" }, "v2.6.0-beta.4")
                 ]),
                 vue.createVNode("span", { class: "cx-topbar-date" }, dateInfo.value)
               ]),
@@ -9042,6 +9197,9 @@
                 }, [cxIcon("settings", 14), "设置"])
               ])
             ]),
+
+            // 临近截止特别提醒（文档流内紧贴命令栏下方，显眼且零遮挡）
+            renderDeadlineReminderBanner(),
 
             // 首次设置引导（克制横条）
             !settings.value.settingsHintSeen ? vue.createVNode("div", { class: "settings-onboarding", style: "margin-top:10px;" }, [
@@ -9118,9 +9276,9 @@
                 vue.createVNode("div", { class: "cx-panel-header" }, [
                   vue.createVNode("div", { class: "cx-tab-bar" }, [
                     { key: 'todo', label: '待办', count: filteredTodoItems.value.length },
-                    { key: 'homework', label: '作业', count: filteredHomeworkItems.value.length },
-                    { key: 'exam', label: '考试', count: filteredExamItems.value.length },
-                    { key: 'activities', label: '课程任务', count: filteredActivitiesItems.value.length }
+                    { key: 'homework', label: '作业', count: (settings.value.tabBadgeCountMode || 'pending') === 'pending' ? pendingHomeworkCount : filteredHomeworkItems.value.length },
+                    { key: 'exam', label: '考试', count: (settings.value.tabBadgeCountMode || 'pending') === 'pending' ? pendingExamCount : filteredExamItems.value.length },
+                    { key: 'activities', label: '课程任务', count: (settings.value.tabBadgeCountMode || 'pending') === 'pending' ? ongoingActivitiesCount : filteredActivitiesItems.value.length }
                   ].map(tabItem => vue.createVNode("button", {
                     type: "button",
                     class: `cx-tab-btn ${activeTab === tabItem.key ? 'active' : ''}`,
@@ -9485,7 +9643,7 @@
           ]),
           // 全局确认弹窗
           renderConfirmDialog(),
-          ...renderDeadlineReminderLayers(),
+          renderDeadlineReminderDialog(),
           !settings.value.courseIgnoreHintSeen ? vue.createVNode("div", {
             class: "course-ignore-onboarding",
             role: "dialog",
