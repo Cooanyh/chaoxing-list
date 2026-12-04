@@ -1415,8 +1415,10 @@
     sources.add(source);
     courseActivityIssues.set(key, sources);
   };
-  const getCourseActivityIssues = (courses) => {
-    const courseListResult = Array.isArray(courses) ? courseListDiagnostics.get(courses) : null;
+  const getCourseActivityIssues = (courses, diagnosticsSource = courses) => {
+    const courseListResult = Array.isArray(diagnosticsSource)
+      ? (courseListDiagnostics.get(diagnosticsSource) || (Array.isArray(courses) ? courseListDiagnostics.get(courses) : null))
+      : (Array.isArray(courses) ? courseListDiagnostics.get(courses) : null);
     const issues = (courses || []).flatMap(course => {
       const sources = [...(courseActivityIssues.get(getCourseActivityKey(course)) || [])];
       return sources.length ? [{ courseName: course.courseName, sources }] : [];
@@ -6371,7 +6373,7 @@
           }
 
           const mergedActivities = [...classroomActivities, ...taskEngineActivities];
-          const rawIssues = getCourseActivityIssues(targetCourses);
+          const rawIssues = getCourseActivityIssues(targetCourses, allCourses);
           if (rateLimitAborted) {
             rawIssues.unshift({
               courseName: '平台风控保护',
