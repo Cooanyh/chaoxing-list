@@ -2414,10 +2414,27 @@
       }
       if (!workRes.text) return fallbackUrl;
 
+      const hasExactWorkIdParam = (normalizedUrl, workId) => {
+        if (!normalizedUrl || !workId) return false;
+        try {
+          const parsed = new URL(normalizedUrl);
+          for (const param of ['workId', 'workid', 'taskrefId', 'workRelationId']) {
+            if (parsed.searchParams.get(param) === workId) return true;
+          }
+          const escaped = workId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const nestedRe = new RegExp(`(?:workId|workid|taskrefId|workRelationId)(?:=|%3D)${escaped}(?:&|%26|$)`, 'i');
+          return nestedRe.test(normalizedUrl);
+        } catch {
+          return false;
+        }
+      };
+
       const doc = new DOMParser().parseFromString(workRes.text, 'text/html');
       const workId = String(item?.workId || '').trim();
       const targetTitle = String(item?.title || '').replace(/\s+/g, '').trim();
       const items = doc.querySelectorAll('li, .bottomList ul li, .work-list li');
+      const exactTitleMatches = [];
+      const substringTitleMatches = [];
       for (const li of items) {
         let candidateUrl = li.getAttribute('data')
           || li.querySelector('[data]')?.getAttribute('data')
@@ -2428,13 +2445,22 @@
           if (urlInHtml?.[0]) candidateUrl = urlInHtml[0];
         }
         if (!candidateUrl || (!/work/i.test(candidateUrl) && !/doHomeWork/i.test(candidateUrl))) continue;
-        const cleanText = (li.textContent || '').replace(/\s+/g, '').trim();
-        const matchById = workId && /^\d+$/.test(workId) && candidateUrl.includes(workId);
-        const matchByTitle = targetTitle && cleanText.includes(targetTitle);
-        if (matchById || matchByTitle) {
-          return normalizeChaoxingUrl(candidateUrl, 'https://mooc1.chaoxing.com');
+        const normalized = normalizeChaoxingUrl(candidateUrl, 'https://mooc1.chaoxing.com');
+        if (workId && /^\d+$/.test(workId) && hasExactWorkIdParam(normalized, workId)) {
+          return normalized;
+        }
+        if (targetTitle) {
+          const titleNodeText = (li.querySelector?.('.overHidden2, .tit, p, a, h3, h4')?.textContent || '').replace(/\s+/g, '').trim();
+          const cleanText = (li.textContent || '').replace(/\s+/g, '').trim();
+          if (titleNodeText && titleNodeText === targetTitle) {
+            exactTitleMatches.push(normalized);
+          } else if (cleanText.includes(targetTitle)) {
+            substringTitleMatches.push(normalized);
+          }
         }
       }
+      if (exactTitleMatches.length === 1) return exactTitleMatches[0];
+      if (exactTitleMatches.length === 0 && substringTitleMatches.length === 1) return substringTitleMatches[0];
     } catch (err) {
       console.warn('[作业直达] 解析直达链接失败，回退课程页:', err);
     }
@@ -6028,8 +6054,16 @@
 
       const getActivityMergeKey = (item) => {
         if (!item) return '';
-        if (item.id !== undefined && item.id !== null && String(item.id).trim() !== '') return `id:${item.id}`;
-        return `${item.courseId || ''}|${item.classId || ''}|${item.type || ''}|${item.title || ''}`;
+        const courseKey = String(item.courseId || '');
+        const classKey = String(item.clazzId || item.classId || '');
+        const normalizedId = item.activeId ?? item.id ?? item.planId ?? item.taskId ?? item.workId ?? item.examId;
+        if (normalizedId !== undefined && normalizedId !== null && String(normalizedId).trim() !== '') {
+          return `id:${courseKey}|${classKey}|${item.source || ''}|${String(normalizedId).trim()}`;
+        }
+        if (item.url) {
+          return `url:${courseKey}|${classKey}|${item.url}`;
+        }
+        return `fallback:${courseKey}|${classKey}|${item.type || ''}|${item.title || ''}|${item.startTime || ''}|${item.endTime || ''}`;
       };
 
       const mergePreservingPreviousActivities = (freshList, prevList) => {
@@ -6057,7 +6091,7 @@
           info: t.leftTime,
           isUrgent: isTodoItemUrgent({ ...t, info: t.leftTime })
         }));
-        todoItems.value = [...pendingHomework, ...todoItems.value.filter(item => item.type !== '作业')]
+        todoItems.value = [...pendingHomework, ...todoItems.value.filter(item => item.isActivity || item.type !== '作业')]
           .sort(compareTodoItemsByDeadline);
         scheduleDeadlineReminderEvaluation();
       };
