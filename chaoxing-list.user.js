@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通作业/考试/任务列表（优化版）
 // @namespace    https://github.com/Cooanyh
-// @version      2.6.0-beta.9
+// @version      2.6.0-beta.10
 // @author       甜檸Cirtron (lcandy2); Modified by Coren
 // @description  【优化版】支持作业、考试与课程任务快速查看；提供深浅色主题、KPI概览、全局搜索、作业直达答题页、考试自动整卷预览、轻量/定时同步与配置导入导出。
 // @license      AGPL-3.0-or-later
@@ -277,16 +277,88 @@
   const saveSettings = (settings) => localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ ...DEFAULT_SETTINGS, ...settings }));
 
   let vuetifyInstance = null;
+  const HOST_THEME_STORAGE_KEY = 'chaoxing_list_host_theme_v1';
   const resolveThemeMode = (mode = getSettings().themeMode) => {
     if (mode === 'dark' || mode === 'light') return mode;
     return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   };
-  const applyThemeMode = (mode = getSettings().themeMode) => {
-    const resolved = resolveThemeMode(mode);
-    document.documentElement.setAttribute('data-cx-theme', resolved);
-    if (vuetifyInstance?.theme?.global?.name) {
-      vuetifyInstance.theme.global.name.value = resolved;
+  const extractThemeOrigin = (originEvent) => {
+    if (!originEvent) return null;
+    try {
+      const rect = originEvent.currentTarget?.getBoundingClientRect?.();
+      if (rect && (rect.width > 0 || rect.height > 0)) {
+        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      }
+      if (typeof originEvent.clientX === 'number' && typeof originEvent.clientY === 'number' && (originEvent.clientX > 0 || originEvent.clientY > 0)) {
+        return { x: originEvent.clientX, y: originEvent.clientY };
+      }
+    } catch {}
+    return null;
+  };
+  const runCircularThemeTransition = (origin, commitFn) => {
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    if (!origin || reduced || typeof document.startViewTransition !== 'function') {
+      commitFn();
+      return;
     }
+    try {
+      const w = window.innerWidth || document.documentElement.clientWidth || 1280;
+      const h = window.innerHeight || document.documentElement.clientHeight || 800;
+      const endRadius = Math.hypot(Math.max(origin.x, w - origin.x), Math.max(origin.y, h - origin.y));
+      const transition = document.startViewTransition(() => {
+        commitFn();
+      });
+      transition?.ready?.then(() => {
+        try {
+          document.documentElement.animate(
+            {
+              clipPath: [
+                `circle(0px at ${origin.x}px ${origin.y}px)`,
+                `circle(${endRadius}px at ${origin.x}px ${origin.y}px)`
+              ]
+            },
+            {
+              duration: 460,
+              easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+              pseudoElement: '::view-transition-new(root)'
+            }
+          );
+        } catch {}
+      }).catch(() => {});
+    } catch {
+      commitFn();
+    }
+  };
+  const broadcastHostThemeSync = (themeMode, resolved, animate = false, origin = null) => {
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({
+          type: 'chaoxing-list-theme-sync',
+          themeMode,
+          resolved,
+          animate,
+          origin
+        }, '*');
+      }
+    } catch {}
+  };
+  const applyThemeMode = (mode = getSettings().themeMode, originEvent = null) => {
+    const resolved = resolveThemeMode(mode);
+    const prevResolved = document.documentElement.getAttribute('data-cx-theme');
+    const origin = extractThemeOrigin(originEvent);
+    const shouldAnimate = Boolean(origin && prevResolved && prevResolved !== resolved);
+    const commit = () => {
+      document.documentElement.setAttribute('data-cx-theme', resolved);
+      if (vuetifyInstance?.theme?.global?.name) {
+        vuetifyInstance.theme.global.name.value = resolved;
+      }
+    };
+    if (shouldAnimate) {
+      runCircularThemeTransition(origin, commit);
+    } else {
+      commit();
+    }
+    broadcastHostThemeSync(mode, resolved, shouldAnimate, origin);
     return resolved;
   };
   const getScheduledSyncLog = () => {
@@ -562,6 +634,189 @@
     if (url.includes("mooc2-ans.chaoxing.com/mooc2-ans/mycourse/studentcourse") ||
       url.includes("mooc2-ans.chaoxing.com/mooc2-ans/mycourse/stu")) {
       return "course_chapter";
+    }
+  };
+
+  const startHostDarkModeSync = () => {
+    if (!document.getElementById('cx-host-dark-style')) {
+      const hostStyle = document.createElement('style');
+      hostStyle.id = 'cx-host-dark-style';
+      hostStyle.textContent = `
+        ::view-transition-old(root),
+        ::view-transition-new(root) {
+          animation: none;
+          mix-blend-mode: normal;
+        }
+        ::view-transition-old(root) { z-index: 1; }
+        ::view-transition-new(root) { z-index: 2147483646; }
+
+        html[data-cx-theme="dark"],
+        html[data-cx-theme="dark"] body {
+          color-scheme: dark !important;
+          background: #0b0d12 !important;
+          background-image: none !important;
+          color: #f3f4f6 !important;
+        }
+        html[data-cx-theme="dark"] .box,
+        html[data-cx-theme="dark"] .main,
+        html[data-cx-theme="dark"] .main-box,
+        html[data-cx-theme="dark"] .content,
+        html[data-cx-theme="dark"] .wrap,
+        html[data-cx-theme="dark"] .container,
+        html[data-cx-theme="dark"] .layout,
+        html[data-cx-theme="dark"] .page-wrap,
+        html[data-cx-theme="dark"] .space_main,
+        html[data-cx-theme="dark"] #space_main,
+        html[data-cx-theme="dark"] .right,
+        html[data-cx-theme="dark"] .right-box,
+        html[data-cx-theme="dark"] .frame_box,
+        html[data-cx-theme="dark"] .iframe-box,
+        html[data-cx-theme="dark"] .main-right,
+        html[data-cx-theme="dark"] .rightContent,
+        html[data-cx-theme="dark"] .right_content,
+        html[data-cx-theme="dark"] .wid100 {
+          background: #0b0d12 !important;
+          background-image: none !important;
+          color: #f3f4f6 !important;
+          border-color: rgba(255, 255, 255, 0.08) !important;
+        }
+        html[data-cx-theme="dark"] .header,
+        html[data-cx-theme="dark"] .head,
+        html[data-cx-theme="dark"] .top,
+        html[data-cx-theme="dark"] .header-wrap,
+        html[data-cx-theme="dark"] .top-header,
+        html[data-cx-theme="dark"] #header,
+        html[data-cx-theme="dark"] .space_top,
+        html[data-cx-theme="dark"] .headerBox,
+        html[data-cx-theme="dark"] .topbar,
+        html[data-cx-theme="dark"] header {
+          background: #12151c !important;
+          background-image: none !important;
+          color: #f3f4f6 !important;
+          border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+          box-shadow: none !important;
+        }
+        html[data-cx-theme="dark"] .left,
+        html[data-cx-theme="dark"] .left-box,
+        html[data-cx-theme="dark"] .leftnav,
+        html[data-cx-theme="dark"] .left_nav,
+        html[data-cx-theme="dark"] .leftSide,
+        html[data-cx-theme="dark"] .left-side,
+        html[data-cx-theme="dark"] #space_left,
+        html[data-cx-theme="dark"] .space-left,
+        html[data-cx-theme="dark"] .menubar,
+        html[data-cx-theme="dark"] div.menubar[role="menubar"],
+        html[data-cx-theme="dark"] .menu-list,
+        html[data-cx-theme="dark"] .menu-list-box,
+        html[data-cx-theme="dark"] ul.menu-list-ul,
+        html[data-cx-theme="dark"] ul.funclistul,
+        html[data-cx-theme="dark"] .side-bar,
+        html[data-cx-theme="dark"] .sidebar,
+        html[data-cx-theme="dark"] .nav-left,
+        html[data-cx-theme="dark"] .leftMenu,
+        html[data-cx-theme="dark"] .left-menu,
+        html[data-cx-theme="dark"] .user-info,
+        html[data-cx-theme="dark"] .userInfo,
+        html[data-cx-theme="dark"] .personal-info {
+          background: #12151c !important;
+          background-image: none !important;
+          color: #d1d5db !important;
+          border-color: rgba(255, 255, 255, 0.08) !important;
+          box-shadow: none !important;
+        }
+        html[data-cx-theme="dark"] .leftnav a,
+        html[data-cx-theme="dark"] .left_nav a,
+        html[data-cx-theme="dark"] .menubar a,
+        html[data-cx-theme="dark"] .menu-list a,
+        html[data-cx-theme="dark"] ul.menu-list-ul li a,
+        html[data-cx-theme="dark"] ul.funclistul li a,
+        html[data-cx-theme="dark"] .leftnav h3,
+        html[data-cx-theme="dark"] .left_nav h3,
+        html[data-cx-theme="dark"] .menubar h5,
+        html[data-cx-theme="dark"] .menu-list h3,
+        html[data-cx-theme="dark"] .user-info *,
+        html[data-cx-theme="dark"] .personalName,
+        html[data-cx-theme="dark"] .schoolName,
+        html[data-cx-theme="dark"] .header a,
+        html[data-cx-theme="dark"] .header span {
+          color: #e5e7eb !important;
+        }
+        html[data-cx-theme="dark"] .menubar a:hover,
+        html[data-cx-theme="dark"] .menu-list li:hover,
+        html[data-cx-theme="dark"] ul.menu-list-ul li a:hover,
+        html[data-cx-theme="dark"] ul.funclistul li a:hover {
+          background: rgba(255, 255, 255, 0.06) !important;
+          color: #ffffff !important;
+        }
+        html[data-cx-theme="dark"] .menubar a.cur,
+        html[data-cx-theme="dark"] .menubar a.active,
+        html[data-cx-theme="dark"] .menu-list li.active,
+        html[data-cx-theme="dark"] .menu-list li.cur,
+        html[data-cx-theme="dark"] ul.menu-list-ul li.cur a,
+        html[data-cx-theme="dark"] ul.funclistul li.cur a {
+          background: rgba(96, 165, 250, 0.16) !important;
+          color: #93c5fd !important;
+        }
+        html[data-cx-theme="dark"] .space_opt a.manageBtn {
+          background: #181c26 !important;
+          color: #e5e7eb !important;
+          border: 1px solid rgba(255, 255, 255, 0.12) !important;
+        }
+        html[data-cx-theme="dark"] .dropdown-menu,
+        html[data-cx-theme="dark"] .user-dropdown,
+        html[data-cx-theme="dark"] .pop {
+          background: #171b24 !important;
+          color: #f3f4f6 !important;
+          border-color: rgba(255, 255, 255, 0.12) !important;
+        }
+        html[data-cx-theme="dark"] iframe {
+          background: #0b0d12 !important;
+          border-color: rgba(255, 255, 255, 0.08) !important;
+        }
+        html[data-cx-theme="dark"] ::-webkit-scrollbar { width: 6px; height: 6px; }
+        html[data-cx-theme="dark"] ::-webkit-scrollbar-track { background: transparent; }
+        html[data-cx-theme="dark"] ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.16); border-radius: 3px; }
+        html[data-cx-theme="dark"] ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.28); }
+      `;
+      (document.head || document.documentElement).appendChild(hostStyle);
+    }
+
+    const readHostMode = () => {
+      try { return localStorage.getItem(HOST_THEME_STORAGE_KEY) || 'system'; } catch { return 'system'; }
+    };
+    const applyHostTheme = (resolved, animate = false, origin = null) => {
+      const prev = document.documentElement.getAttribute('data-cx-theme');
+      const commit = () => document.documentElement.setAttribute('data-cx-theme', resolved);
+      if (animate && origin && prev && prev !== resolved) {
+        const frame = document.querySelector('iframe#frame_content, iframe[src*="chaoxing-dashboard"], iframe');
+        const rect = frame?.getBoundingClientRect?.();
+        const hostOrigin = rect ? { x: rect.left + origin.x, y: rect.top + origin.y } : origin;
+        runCircularThemeTransition(hostOrigin, commit);
+      } else {
+        commit();
+      }
+    };
+
+    applyHostTheme(resolveThemeMode(readHostMode()));
+
+    window.matchMedia?.('(prefers-color-scheme: dark)')?.addEventListener?.('change', () => {
+      if (readHostMode() === 'system') applyHostTheme(resolveThemeMode('system'));
+    });
+
+    if (!window.__cxHostThemeSyncAttached) {
+      window.__cxHostThemeSyncAttached = true;
+      window.addEventListener('message', (event) => {
+        const payload = event?.data;
+        if (!payload || payload.type !== 'chaoxing-list-theme-sync') return;
+        if (event.origin && !event.origin.includes('chaoxing.com')) return;
+        if (payload.themeMode) {
+          try { localStorage.setItem(HOST_THEME_STORAGE_KEY, payload.themeMode); } catch {}
+        }
+        const resolved = (payload.resolved === 'dark' || payload.resolved === 'light')
+          ? payload.resolved
+          : resolveThemeMode(payload.themeMode || readHostMode());
+        applyHostTheme(resolved, Boolean(payload.animate), payload.origin || null);
+      });
     }
   };
 
@@ -2241,7 +2496,7 @@
   ];
   // 先同步注入必要的组件基础样式；完整 Vuetify 样式在后台加载后会覆盖这些规则。
   const DASHBOARD_STYLE_FALLBACK_CSS = `
-    :where(.chaoxing-list-root) .v-application { min-height: 100vh; color: #212121; background: #fff; font-family: Arial, "Microsoft YaHei", sans-serif; line-height: 1.5; }
+    :where(.chaoxing-list-root) .v-application { min-height: 100vh; color: var(--cx-text, #212121); background: var(--cx-bg, #fff); font-family: Arial, "Microsoft YaHei", sans-serif; line-height: 1.5; }
     :where(.chaoxing-list-root) .v-application__wrap { display: flex; flex-direction: column; min-height: 100vh; }
     :where(.chaoxing-list-root) .v-container { width: 100%; max-width: 1200px; margin: 0 auto; padding: 16px; }
     :where(.chaoxing-list-root) .v-card { display: block; position: relative; overflow: hidden; border-radius: 4px; color: #212121; background: #fff; }
@@ -4605,11 +4860,11 @@
         settingsToastTimer = setTimeout(() => { settingsToast.value = ''; }, 2600);
       };
 
-      const updateSetting = (key, value) => {
+      const updateSetting = (key, value, event = null) => {
         settings.value = { ...settings.value, [key]: value };
         saveSettings(settings.value);
         settingsVersion.value++;
-        if (key === 'themeMode') applyThemeMode(value);
+        if (key === 'themeMode') applyThemeMode(value, event);
         if (key === 'defaultTaskFilter') dashboardTabFilter.value = value || 'pending';
         if (key === 'deadlineReminderEnabled' || key === 'deadlineBrowserNotificationEnabled') evaluateDeadlineReminders();
       };
@@ -4620,11 +4875,11 @@
         return { icon: 'contrast', label: '跟随系统' };
       };
 
-      const cycleThemeMode = () => {
+      const cycleThemeMode = (event = null) => {
         const order = ['system', 'light', 'dark'];
         const current = settings.value.themeMode || 'system';
         const next = order[(order.indexOf(current) + 1) % order.length];
-        updateSetting('themeMode', next);
+        updateSetting('themeMode', next, event);
       };
 
       const toggleScheduledSyncTime = (timeStr) => {
@@ -6101,7 +6356,7 @@
               vue.createVNode('button', { class: 'back-btn', onClick: backToDashboard }, '← 返回工作台'),
               vue.createVNode('div', { class: 'cx-topbar-title' }, [
                 '工作台设置',
-                vue.createVNode('span', { class: 'cx-version-pill' }, 'v2.6.0-beta.9')
+                vue.createVNode('span', { class: 'cx-version-pill' }, 'v2.6.0-beta.10')
               ])
             ]),
             vue.createVNode('div', { class: 'cx-topbar-actions' }, [
@@ -6138,7 +6393,7 @@
                     ].map(opt => vue.createVNode('button', {
                       type: 'button',
                       class: `cx-segment-btn ${(settings.value.themeMode || 'system') === opt.key ? 'active' : ''}`,
-                      onClick: () => updateSetting('themeMode', opt.key)
+                      onClick: (e) => updateSetting('themeMode', opt.key, e)
                     }, [cxIcon(opt.icon, 14), opt.label])))
                   ),
                   renderSettingsRow(
@@ -6621,6 +6876,7 @@
 
         const dashboardStyle = `
           :root {
+            color-scheme: light;
             --cx-bg: #f8f9fb;
             --cx-card: #ffffff;
             --cx-card-elevated: #ffffff;
@@ -6639,8 +6895,11 @@
             --cx-urgent-text: #b91c1c;
             --cx-skeleton-base: #eef0f4;
             --cx-skeleton-shine: #f8fafc;
+            --cx-scrollbar-thumb: #d1d5db;
+            --cx-scrollbar-thumb-hover: #9ca3af;
           }
           :root[data-cx-theme="dark"] {
+            color-scheme: dark;
             --cx-bg: #0b0d12;
             --cx-card: #12151c;
             --cx-card-elevated: #171b24;
@@ -6659,7 +6918,16 @@
             --cx-urgent-text: #fca5a5;
             --cx-skeleton-base: #181c26;
             --cx-skeleton-shine: #232936;
+            --cx-scrollbar-thumb: rgba(255, 255, 255, 0.16);
+            --cx-scrollbar-thumb-hover: rgba(255, 255, 255, 0.28);
           }
+          ::view-transition-old(root),
+          ::view-transition-new(root) {
+            animation: none;
+            mix-blend-mode: normal;
+          }
+          ::view-transition-old(root) { z-index: 1; }
+          ::view-transition-new(root) { z-index: 2147483646; }
           html, body {
             width: 100% !important;
             max-width: 100vw !important;
@@ -6706,11 +6974,11 @@
             background: transparent;
           }
           ::-webkit-scrollbar-thumb {
-            background: #e0e0e0;
+            background: var(--cx-scrollbar-thumb);
             border-radius: 3px;
           }
           ::-webkit-scrollbar-thumb:hover {
-            background: #d0d0d0;
+            background: var(--cx-scrollbar-thumb-hover);
           }
 
           /* 欢迎语区域 */
@@ -6826,27 +7094,27 @@
             gap: 20px;
             align-items: stretch;
           }
-          .dashboard-skeleton-page { background: #f5f7fa; }
-          .dashboard-skeleton-overlay { position: fixed; inset: 0; z-index: 100001; overflow: auto; padding: 20px; background: #f5f7fa; opacity: 1; transition: opacity 340ms cubic-bezier(.22,.61,.36,1); pointer-events: none; }
+          .dashboard-skeleton-page { background: var(--cx-bg); }
+          .dashboard-skeleton-overlay { position: fixed; inset: 0; z-index: 100001; overflow: auto; padding: 20px; background: var(--cx-bg); opacity: 1; transition: opacity 340ms cubic-bezier(.22,.61,.36,1); pointer-events: none; }
           .dashboard-skeleton-overlay.is-leaving { opacity: 0; }
-          .dashboard-skeleton-refresh { display: flex; justify-content: flex-end; align-items: center; gap: 8px; height: 28px; margin-bottom: 8px; color: #7c8aa5; font-size: 12px; letter-spacing: .2px; }
-          .dashboard-skeleton-spinner { width: 14px; height: 14px; border: 2px solid #d5e7fa; border-top-color: #5b9fe9; border-radius: 50%; animation: dashboard-skeleton-spin .75s linear infinite; }
+          .dashboard-skeleton-refresh { display: flex; justify-content: flex-end; align-items: center; gap: 8px; height: 28px; margin-bottom: 8px; color: var(--cx-text-muted); font-size: 12px; letter-spacing: .2px; }
+          .dashboard-skeleton-spinner { width: 14px; height: 14px; border: 2px solid var(--cx-border); border-top-color: var(--cx-accent); border-radius: 50%; animation: dashboard-skeleton-spin .75s linear infinite; }
           .dashboard-skeleton-header { min-height: 92px; display: flex; flex-direction: column; justify-content: center; gap: 12px; }
           .dashboard-skeleton-block, .dashboard-skeleton-card::before, .dashboard-skeleton-card::after {
             display: block;
             border-radius: 999px;
-            background: linear-gradient(90deg, #edf1f5 25%, #f8fafc 45%, #edf1f5 65%);
+            background: linear-gradient(90deg, var(--cx-skeleton-base) 25%, var(--cx-skeleton-shine) 45%, var(--cx-skeleton-base) 65%);
             background-size: 220% 100%;
             animation: dashboard-skeleton-shine 1s linear infinite;
           }
           .dashboard-skeleton-title { width: 180px; height: 22px; }
           .dashboard-skeleton-text { width: 300px; max-width: 65%; height: 13px; }
-          .dashboard-skeleton-alert { height: 48px; padding: 0 20px; margin-bottom: 20px; display: flex; align-items: center; gap: 12px; border-radius: 10px; border: 1px solid #ffe5dc; background: #fffaf8; }
-          .dashboard-skeleton-dot { width: 9px; height: 9px; border-radius: 50%; background: #ffcbb8; }
+          .dashboard-skeleton-alert { height: 48px; padding: 0 20px; margin-bottom: 20px; display: flex; align-items: center; gap: 12px; border-radius: 10px; border: 1px solid var(--cx-urgent-border); background: var(--cx-urgent-bg); }
+          .dashboard-skeleton-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--cx-urgent-text); opacity: 0.65; }
           .dashboard-skeleton-alert-line { width: min(460px, 72%); height: 14px; }
-          .dashboard-skeleton-card { min-height: 245px; padding: 24px; overflow: hidden; }
+          .dashboard-skeleton-card { min-height: 245px; padding: 24px; overflow: hidden; background: var(--cx-card); border: 1px solid var(--cx-border); }
           .dashboard-skeleton-card::before { content: ''; width: 104px; height: 18px; }
-          .dashboard-skeleton-card::after { content: ''; width: 78%; height: 14px; margin-top: 42px; box-shadow: 0 42px 0 #eef2f6, 0 84px 0 #eef2f6; }
+          .dashboard-skeleton-card::after { content: ''; width: 78%; height: 14px; margin-top: 42px; box-shadow: 0 42px 0 var(--cx-skeleton-base), 0 84px 0 var(--cx-skeleton-base); }
           @keyframes dashboard-skeleton-shine { to { background-position: -220% 0; } }
           @keyframes dashboard-skeleton-spin { to { transform: rotate(360deg); } }
 
@@ -7014,13 +7282,14 @@
           }
           .content-skeleton { min-height: 180px; padding: 24px 14px; display: flex; flex-direction: column; justify-content: center; gap: 22px; }
           .content-skeleton-lines { display: grid; gap: 14px; }
-          .content-skeleton-line { display: block; height: 14px; border-radius: 99px; background: linear-gradient(90deg, #edf2f7 25%, #f8fafc 45%, #edf2f7 65%); background-size: 220% 100%; animation: dashboard-skeleton-shine 1s linear infinite; }
+          .content-skeleton-line { display: block; height: 14px; border-radius: 99px; background: linear-gradient(90deg, var(--cx-skeleton-base) 25%, var(--cx-skeleton-shine) 45%, var(--cx-skeleton-base) 65%); background-size: 220% 100%; animation: dashboard-skeleton-shine 1s linear infinite; }
           .content-skeleton-line.wide { width: 88%; }
           .content-skeleton-line.medium { width: 67%; }
           .content-skeleton-line.short { width: 45%; }
-          .content-skeleton-message { display: flex; align-items: center; justify-content: center; gap: 8px; color: #7c8aa5; font-size: 13px; }
-          .content-skeleton-spinner { width: 15px; height: 15px; border: 2px solid #d5e7fa; border-top-color: #5b9fe9; border-radius: 50%; animation: dashboard-skeleton-spin .75s linear infinite; }
-          .cache-source-note { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 3px 8px; border-radius: 999px; background: #fff7e6; color: #d48806; font-size: 12px; font-weight: 500; }
+          .content-skeleton-message { display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--cx-text-muted); font-size: 13px; }
+          .content-skeleton-spinner { width: 15px; height: 15px; border: 2px solid var(--cx-border); border-top-color: var(--cx-accent); border-radius: 50%; animation: dashboard-skeleton-spin .75s linear infinite; }
+          .cache-source-note { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 3px 8px; border-radius: 999px; background: rgba(245, 158, 11, 0.14); color: #d97706; font-size: 12px; font-weight: 500; }
+          :root[data-cx-theme="dark"] .cache-source-note { color: #fcd34d; }
           @keyframes spin {
             0% { transform: rotate(0deg); }
             100% { transform: rotate(360deg); }
@@ -8935,30 +9204,65 @@
             color: #fff !important;
             border-radius: 8px !important;
           }
-          .progress-tooltip, .progress-tooltip-portal {
+          .progress-tooltip, .progress-tooltip-portal, .cx-progress-popover {
             background: var(--cx-card-elevated) !important;
             color: var(--cx-text) !important;
             border: 1px solid var(--cx-border) !important;
             border-radius: 12px !important;
             box-shadow: 0 16px 40px rgba(0, 0, 0, 0.24) !important;
           }
-          .progress-tooltip .tooltip-title, .progress-tooltip-portal .tooltip-title,
-          .progress-tooltip .activity-group-title, .progress-tooltip-portal .activity-group-title,
-          .progress-tooltip .activity-name, .progress-tooltip-portal .activity-name {
+          .progress-tooltip .tooltip-title, .progress-tooltip-portal .tooltip-title, .cx-progress-popover .tooltip-title,
+          .progress-tooltip .tooltip-row .value, .progress-tooltip-portal .tooltip-row .value, .cx-progress-popover .tooltip-row .value,
+          .progress-tooltip .tooltip-activities-title, .progress-tooltip-portal .tooltip-activities-title, .cx-progress-popover .tooltip-activities-title,
+          .progress-tooltip .activity-group-title, .progress-tooltip-portal .activity-group-title, .cx-progress-popover .activity-group-title,
+          .progress-tooltip .activity-name, .progress-tooltip-portal .activity-name, .cx-progress-popover .activity-name {
             color: var(--cx-text) !important;
           }
-          .progress-tooltip .tooltip-row, .progress-tooltip-portal .tooltip-row,
-          .progress-tooltip .tooltip-activities-section, .progress-tooltip-portal .tooltip-activities-section {
+          .progress-tooltip .tooltip-title, .progress-tooltip-portal .tooltip-title, .cx-progress-popover .tooltip-title,
+          .progress-tooltip .tooltip-row, .progress-tooltip-portal .tooltip-row, .cx-progress-popover .tooltip-row,
+          .progress-tooltip .tooltip-activities-section, .progress-tooltip-portal .tooltip-activities-section, .cx-progress-popover .tooltip-activities-section {
             border-color: var(--cx-divider) !important;
           }
-          .progress-tooltip .tooltip-row .label, .progress-tooltip-portal .tooltip-row .label,
-          .progress-tooltip .tooltip-loading, .progress-tooltip-portal .tooltip-loading,
-          .progress-tooltip .tooltip-no-activities, .progress-tooltip-portal .tooltip-no-activities {
+          .progress-tooltip .tooltip-row .label, .progress-tooltip-portal .tooltip-row .label, .cx-progress-popover .tooltip-row .label,
+          .progress-tooltip .tooltip-loading, .progress-tooltip-portal .tooltip-loading, .cx-progress-popover .tooltip-loading,
+          .progress-tooltip .tooltip-no-activities, .progress-tooltip-portal .tooltip-no-activities, .cx-progress-popover .tooltip-no-activities {
             color: var(--cx-text-muted) !important;
           }
-          .progress-tooltip .activity-item, .progress-tooltip-portal .activity-item {
+          .progress-tooltip .activity-item, .progress-tooltip-portal .activity-item, .cx-progress-popover .activity-item {
             background: var(--cx-surface-subtle) !important;
             border: 1px solid var(--cx-divider) !important;
+            color: var(--cx-text) !important;
+          }
+          .detail-list-item.is-checked-accent {
+            background: var(--cx-accent-soft) !important;
+            border-color: var(--cx-accent) !important;
+          }
+          .detail-list-item.is-checked-danger {
+            background: var(--cx-urgent-bg) !important;
+            border-color: var(--cx-urgent-border) !important;
+          }
+          .cx-inline-banner {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            margin: 10px 14px;
+            padding: 10px 12px;
+            border-radius: 8px;
+            font-size: 13px;
+          }
+          .cx-inline-banner.is-warn {
+            border: 1px solid rgba(245, 158, 11, 0.35);
+            background: rgba(245, 158, 11, 0.12);
+            color: #b45309;
+          }
+          :root[data-cx-theme="dark"] .cx-inline-banner.is-warn {
+            color: #fcd34d;
+          }
+          .cx-inline-banner.is-error {
+            border: 1px solid var(--cx-urgent-border);
+            background: var(--cx-urgent-bg);
+            color: var(--cx-urgent-text);
           }
           .settings-onboarding, .course-ignore-onboarding {
             background: var(--cx-card) !important;
@@ -9403,8 +9707,7 @@
                   : allIgnored.map(ig => {
                     const isChecked = selectedForRestore.value.has(ig._key);
                     return vue.createVNode("div", {
-                      class: "detail-list-item",
-                      style: isChecked ? "background:#e6f7ff;" : ""
+                      class: `detail-list-item ${isChecked ? 'is-checked-accent' : ''}`
                     }, [
                       vue.createVNode("div", {
                         class: `select-checkbox ${isChecked ? 'checked' : ''}`,
@@ -9564,8 +9867,7 @@
                     const itemKey = getItemKey(item, type);
                     const isChecked = selectMode.value && selectedForIgnore.value.has(itemKey);
                     return vue.createVNode("div", {
-                      class: "detail-list-item",
-                      style: isChecked ? "background:#fff1f0;" : ""
+                      class: `detail-list-item ${isChecked ? 'is-checked-danger' : ''}`
                     }, [
                       // 多选复选框
                       selectMode.value ? vue.createVNode("div", {
@@ -10008,7 +10310,7 @@
                 vue.createVNode("div", { class: "cx-topbar-title" }, [
                   cxIcon("user", 16),
                   `${greeting.value}，${userName.value}`,
-                  vue.createVNode("span", { class: "cx-version-pill" }, "v2.6.0-beta.9")
+                  vue.createVNode("span", { class: "cx-version-pill" }, "v2.6.0-beta.10")
                 ]),
                 vue.createVNode("span", { class: "cx-topbar-date" }, dateInfo.value)
               ]),
@@ -10040,7 +10342,7 @@
                   type: "button",
                   class: "external-link-btn",
                   title: "切换浅色/深色/跟随系统主题",
-                  onClick: cycleThemeMode
+                  onClick: (e) => cycleThemeMode(e)
                 }, [cxIcon(tm.icon, 14), tm.label]),
                 vue.createVNode("button", {
                   type: "button",
@@ -10193,7 +10495,7 @@
                 vue.createVNode("div", { class: "cx-panel-body" }, [
                   activeTab === 'activities' && activitiesLoadIssues.value.length > 0 ? vue.createVNode("div", {
                     role: "alert",
-                    style: "display:flex;justify-content:space-between;align-items:center;gap:12px;margin:10px 14px;padding:10px 12px;border:1px solid #ffe7ba;border-radius:8px;background:#fff7e6;color:#ad6800;"
+                    class: "cx-inline-banner is-warn"
                   }, [
                     vue.createVNode("span", null, formatCourseActivityIssues(activitiesLoadIssues.value)),
                     vue.createVNode("button", {
@@ -10204,7 +10506,7 @@
                   ]) : null,
                   activeTab === 'activities' && activitiesLoadFailed.value ? vue.createVNode("div", {
                     role: "alert",
-                    style: "display:flex;justify-content:space-between;align-items:center;gap:12px;margin:10px 14px;padding:10px 12px;border:1px solid #ffccc7;border-radius:8px;background:#fff2f0;color:#a8071a;"
+                    class: "cx-inline-banner is-error"
                   }, [
                     vue.createVNode("span", null, "课程列表读取失败，当前结果可能不完整。"),
                     vue.createVNode("button", {
@@ -10506,10 +10808,12 @@
   }
   if (urlDetect === "home") {
     fixCssConflict();
+    startHostDarkModeSync();
     startDashboardMenuBootstrap();
   }
   if (urlDetect === "legacyHome") {
     fixCssConflict();
+    startHostDarkModeSync();
     startDashboardMenuBootstrap();
   }
 
