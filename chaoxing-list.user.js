@@ -6471,7 +6471,7 @@
         }
 
         const keptExisting = (activitiesItems.value || []).filter(item => {
-          const itemCourseKey = `${item.courseId || ''}_${item.clazzId || item.classId || ''}`;
+          const itemCourseKey = getCourseActivityKey(item);
           if (!targetKeys.has(itemCourseKey)) return true;
           if (item.source === 'task_engine') {
             return !succeededTaskEngineKeys.has(itemCourseKey);
