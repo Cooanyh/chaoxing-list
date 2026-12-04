@@ -1,5 +1,14 @@
 # 更新日志
 
+## v2.6.0-beta.5
+
+- 【修复】**设置弹窗被提醒横幅遮挡**：显式将文档流内 `.deadline-reminder-banner.is-inflow` 降为 `z-index: 1`，并将 `.confirm-overlay` 提升至 `z-index: 12000`，确保所有模态弹窗始终覆盖在提醒横幅上方。
+- 【修复】**全类型任务直达跳转**：
+  - 作业直达补齐 `<input id="workEnc" value="...">` 提取、自动补齐课程 `cpi`、`mooc2/work/list` HTML 正则兜底及 9 秒超时自动回退；
+  - 主题讨论、问卷、随堂练习等课堂活动优先使用接口返回 `url` / `taskLink`，并按 `activeType` 生成 `answerQuestion2` / `quizStudentQuestion` / `pcpick/stu/index#active_...` 直达链接；
+  - 考试链接兼容 `clazzId` / `raw` 兜底，避免拼接出 `undefined` 参数；
+  - 移除 `window.open(..., 'noopener')` 对部分弹窗重定向的限制，确保点击任意任务均可正常打开。
+
 ## v2.6.0-beta.4
 
 - 【调整】**默认策略优化**：默认开启「短时缓存」与「每日定时自动同步」（`08:00` / `12:00` / `18:00` / `21:00`）。
