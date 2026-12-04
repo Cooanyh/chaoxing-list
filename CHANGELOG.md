@@ -1,5 +1,10 @@
 # 更新日志
 
+## v2.6.0-beta.12
+
+- 【优化】**实时内容圆形扩散过渡（零黑屏 / 零白屏）**：切换深浅色时在底层保留旧主题实时 DOM 快照（`#cx-theme-old-snapshot`），真实工作台立即切至新主题并直接从点击按钮精确中心以 `clip-path: circle()` 圆形展开新内容；动画全程内容始终可见，彻底去除纯色波纹遮罩。
+- 【优化】**外层学习通页面同步平滑过渡**：外层顶栏与侧边栏改用 `data-cx-theme-switching="1"` 色彩渐变过渡，与工作台圆形展开自然衔接且不遮挡页面。
+
 ## v2.6.0-beta.11
 
 - 【修复】**彻底修复深浅色切换浏览器崩溃（`STATUS_BREAKPOINT`）**：移除在跨域 `iframe` 与父页面同步时触发 Chromium 合成器崩溃的 `document.startViewTransition`，改用纯 GPU 合成的圆形扩散波纹层（`#cx-theme-transition-ripple` + WAAPI `clip-path: circle()`），零崩溃且保持从点击按钮中心圆形扩散的过渡效果。

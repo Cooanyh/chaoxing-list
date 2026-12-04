@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通作业/考试/任务列表（优化版）
 // @namespace    https://github.com/Cooanyh
-// @version      2.6.0-beta.11
+// @version      2.6.0-beta.12
 // @author       甜檸Cirtron (lcandy2); Modified by Coren
 // @description  【优化版】支持作业、考试与课程任务快速查看；提供深浅色主题、KPI概览、全局搜索、作业直达答题页、考试自动整卷预览、轻量/定时同步与配置导入导出。
 // @license      AGPL-3.0-or-later
@@ -295,57 +295,94 @@
     } catch {}
     return null;
   };
-  const runCircularThemeTransition = (origin, commitFn, targetTheme = 'dark') => {
+  const runCircularThemeTransition = (origin, commitFn, prevTheme = 'light') => {
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
     if (!origin || reduced || !document.body) {
       commitFn();
       return;
     }
     try {
-      const prevRipple = document.getElementById('cx-theme-transition-ripple');
-      if (prevRipple) prevRipple.remove();
-      const w = window.innerWidth || document.documentElement.clientWidth || 1280;
-      const h = window.innerHeight || document.documentElement.clientHeight || 800;
-      const endRadius = Math.hypot(Math.max(origin.x, w - origin.x), Math.max(origin.y, h - origin.y));
-      const ripple = document.createElement('div');
-      ripple.id = 'cx-theme-transition-ripple';
-      const fill = targetTheme === 'dark' ? '#0b0d12' : '#f8f9fb';
-      const ring = targetTheme === 'dark' ? 'rgba(96, 165, 250, 0.16)' : 'rgba(37, 99, 235, 0.12)';
-      ripple.style.cssText = `position:fixed;inset:0;pointer-events:none;z-index:2147483645;will-change:clip-path,opacity;background:radial-gradient(circle at ${origin.x}px ${origin.y}px, ${fill} 0%, ${fill} 92%, ${ring} 100%);clip-path:circle(0px at ${origin.x}px ${origin.y}px);`;
-      document.body.appendChild(ripple);
+      const rootEl = document.querySelector?.('.chaoxing-list-root');
+      if (!rootEl || typeof rootEl.animate !== 'function') {
+        commitFn();
+        return;
+      }
 
-      let committed = false;
-      const finalize = () => {
-        if (!committed) {
-          committed = true;
-          commitFn();
-        }
-        if (typeof ripple.animate === 'function') {
-          const fade = ripple.animate([{ opacity: 0.94 }, { opacity: 0 }], { duration: 180, easing: 'ease-out', fill: 'forwards' });
-          if (fade && typeof fade.finished?.then === 'function') {
-            fade.finished.then(() => ripple.remove()).catch(() => ripple.remove());
-            return;
-          }
-        }
-        setTimeout(() => ripple.remove(), 190);
+      if (window.__cxThemeRevealAnim) {
+        try { window.__cxThemeRevealAnim.cancel(); } catch {}
+        window.__cxThemeRevealAnim = null;
+      }
+      const prevSnap = document.getElementById('cx-theme-old-snapshot');
+      if (prevSnap) prevSnap.remove();
+
+      const rootRect = rootEl.getBoundingClientRect?.() || { left: 0, top: 0, width: window.innerWidth || 1280 };
+      const vw = window.innerWidth || document.documentElement.clientWidth || 1280;
+      const vh = window.innerHeight || document.documentElement.clientHeight || 800;
+      const scrollX = window.scrollX || 0;
+      const scrollY = window.scrollY || 0;
+      const localX = origin.x - rootRect.left;
+      const localY = origin.y - rootRect.top;
+      const endRadius = Math.hypot(Math.max(origin.x, vw - origin.x), Math.max(origin.y, vh - origin.y)) + 24;
+
+      const clone = rootEl.cloneNode(true);
+      clone.querySelectorAll?.('style')?.forEach?.((s) => s.remove());
+      const scrollSelector = '.cx-panel-body, .cx-progress-body, .card-body, .detail-body, .cx-settings-main';
+      const origScrolls = rootEl.querySelectorAll?.(scrollSelector) || [];
+      const cloneScrolls = clone.querySelectorAll?.(scrollSelector) || [];
+      for (let i = 0; i < origScrolls.length && i < cloneScrolls.length; i++) {
+        if (origScrolls[i].scrollTop) cloneScrolls[i].scrollTop = origScrolls[i].scrollTop;
+      }
+      clone.style.transform = `translate(${-scrollX}px, ${-scrollY}px)`;
+      clone.style.width = `${rootRect.width || vw}px`;
+      clone.style.margin = '0';
+      clone.style.pointerEvents = 'none';
+
+      const snapHost = document.createElement('div');
+      snapHost.id = 'cx-theme-old-snapshot';
+      snapHost.setAttribute('data-cx-theme', prevTheme || 'light');
+      snapHost.style.cssText = 'position:fixed;inset:0;z-index:1;pointer-events:none;overflow:hidden;background:var(--cx-bg);color:var(--cx-text);';
+      snapHost.appendChild(clone);
+      document.body.appendChild(snapHost);
+
+      const savedStyles = {
+        position: rootEl.style.position,
+        zIndex: rootEl.style.zIndex,
+        willChange: rootEl.style.willChange,
+        backgroundColor: rootEl.style.backgroundColor,
+        clipPath: rootEl.style.clipPath
+      };
+      rootEl.style.position = 'relative';
+      rootEl.style.zIndex = '2';
+      rootEl.style.willChange = 'clip-path';
+      rootEl.style.backgroundColor = 'var(--cx-bg)';
+
+      commitFn();
+
+      let cleaned = false;
+      const cleanup = () => {
+        if (cleaned) return;
+        cleaned = true;
+        window.__cxThemeRevealAnim = null;
+        snapHost.remove();
+        rootEl.style.position = savedStyles.position;
+        rootEl.style.zIndex = savedStyles.zIndex;
+        rootEl.style.willChange = savedStyles.willChange;
+        rootEl.style.backgroundColor = savedStyles.backgroundColor;
+        rootEl.style.clipPath = savedStyles.clipPath;
       };
 
-      if (typeof ripple.animate === 'function') {
-        const expand = ripple.animate(
-          [
-            { clipPath: `circle(0px at ${origin.x}px ${origin.y}px)` },
-            { clipPath: `circle(${endRadius}px at ${origin.x}px ${origin.y}px)` }
-          ],
-          { duration: 280, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' }
-        );
-        if (expand && typeof expand.finished?.then === 'function') {
-          expand.finished.then(finalize).catch(finalize);
-        } else {
-          setTimeout(finalize, 290);
-        }
-      } else {
-        finalize();
+      const anim = rootEl.animate(
+        [
+          { clipPath: `circle(0px at ${localX}px ${localY}px)` },
+          { clipPath: `circle(${endRadius}px at ${localX}px ${localY}px)` }
+        ],
+        { duration: 460, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+      );
+      window.__cxThemeRevealAnim = anim;
+      if (anim && typeof anim.finished?.then === 'function') {
+        anim.finished.then(cleanup).catch(cleanup);
       }
+      setTimeout(cleanup, 520);
     } catch {
       commitFn();
     }
@@ -375,7 +412,7 @@
       }
     };
     if (shouldAnimate) {
-      runCircularThemeTransition(origin, commit, resolved);
+      runCircularThemeTransition(origin, commit, prevResolved);
     } else {
       commit();
     }
@@ -803,6 +840,17 @@
           background: #0b0d12 !important;
           border-color: rgba(255, 255, 255, 0.08) !important;
         }
+        html[data-cx-theme-switching="1"],
+        html[data-cx-theme-switching="1"] body,
+        html[data-cx-theme-switching="1"] .box,
+        html[data-cx-theme-switching="1"] .main,
+        html[data-cx-theme-switching="1"] .header,
+        html[data-cx-theme-switching="1"] [data-cx-host-sidebar="1"],
+        html[data-cx-theme-switching="1"] [data-cx-host-sidebar="1"] *,
+        html[data-cx-theme-switching="1"] [data-cx-host-header="1"],
+        html[data-cx-theme-switching="1"] [data-cx-host-header="1"] * {
+          transition: background-color 360ms cubic-bezier(0.22, 1, 0.36, 1), color 360ms ease, border-color 360ms ease !important;
+        }
         html[data-cx-theme="dark"] ::-webkit-scrollbar { width: 6px; height: 6px; }
         html[data-cx-theme="dark"] ::-webkit-scrollbar-track { background: transparent; }
         html[data-cx-theme="dark"] ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.16); border-radius: 3px; }
@@ -861,17 +909,16 @@
     const readHostMode = () => {
       try { return localStorage.getItem(HOST_THEME_STORAGE_KEY) || 'system'; } catch { return 'system'; }
     };
-    const applyHostTheme = (resolved, animate = false, origin = null) => {
+    const applyHostTheme = (resolved, animate = false) => {
       const prev = document.documentElement.getAttribute('data-cx-theme');
-      const commit = () => document.documentElement.setAttribute('data-cx-theme', resolved);
-      if (animate && origin && prev && prev !== resolved) {
-        const frame = document.querySelector('iframe#frame_content, iframe[src*="chaoxing-dashboard"], iframe');
-        const rect = frame?.getBoundingClientRect?.();
-        const hostOrigin = rect ? { x: rect.left + origin.x, y: rect.top + origin.y } : origin;
-        runCircularThemeTransition(hostOrigin, commit, resolved);
-      } else {
-        commit();
+      if (animate && prev && prev !== resolved) {
+        document.documentElement.setAttribute('data-cx-theme-switching', '1');
+        clearTimeout(window.__cxHostThemeSwitchTimer);
+        window.__cxHostThemeSwitchTimer = setTimeout(() => {
+          document.documentElement.removeAttribute('data-cx-theme-switching');
+        }, 460);
       }
+      document.documentElement.setAttribute('data-cx-theme', resolved);
     };
 
     applyHostTheme(resolveThemeMode(readHostMode()));
@@ -6433,7 +6480,7 @@
               vue.createVNode('button', { class: 'back-btn', onClick: backToDashboard }, '← 返回工作台'),
               vue.createVNode('div', { class: 'cx-topbar-title' }, [
                 '工作台设置',
-                vue.createVNode('span', { class: 'cx-version-pill' }, 'v2.6.0-beta.11')
+                vue.createVNode('span', { class: 'cx-version-pill' }, 'v2.6.0-beta.12')
               ])
             ]),
             vue.createVNode('div', { class: 'cx-topbar-actions' }, [
@@ -6952,7 +6999,7 @@
         const _component_v_container = vue.resolveComponent("v-container");
 
         const dashboardStyle = `
-          :root {
+          :root, [data-cx-theme="light"] {
             color-scheme: light;
             --cx-bg: #f8f9fb;
             --cx-card: #ffffff;
@@ -6975,7 +7022,7 @@
             --cx-scrollbar-thumb: #d1d5db;
             --cx-scrollbar-thumb-hover: #9ca3af;
           }
-          :root[data-cx-theme="dark"] {
+          :root[data-cx-theme="dark"], [data-cx-theme="dark"] {
             color-scheme: dark;
             --cx-bg: #0b0d12;
             --cx-card: #12151c;
@@ -7359,7 +7406,7 @@
           .content-skeleton-message { display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--cx-text-muted); font-size: 13px; }
           .content-skeleton-spinner { width: 15px; height: 15px; border: 2px solid var(--cx-border); border-top-color: var(--cx-accent); border-radius: 50%; animation: dashboard-skeleton-spin .75s linear infinite; }
           .cache-source-note { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 3px 8px; border-radius: 999px; background: rgba(245, 158, 11, 0.14); color: #d97706; font-size: 12px; font-weight: 500; }
-          :root[data-cx-theme="dark"] .cache-source-note { color: #fcd34d; }
+          :root[data-cx-theme="dark"] .cache-source-note, [data-cx-theme="dark"] .cache-source-note { color: #fcd34d; }
           @keyframes spin {
             0% { transform: rotate(0deg); }
             100% { transform: rotate(360deg); }
@@ -9102,10 +9149,10 @@
           .badge.status-urgent { background: rgba(239, 68, 68, 0.1); color: #dc2626; border-color: rgba(239, 68, 68, 0.22); }
           .badge.status-done { background: rgba(34, 197, 94, 0.12); color: #16a34a; border-color: rgba(34, 197, 94, 0.22); }
           .badge.status-gray { background: var(--cx-surface-subtle); color: var(--cx-text-muted); border-color: var(--cx-border); }
-          :root[data-cx-theme="dark"] .badge.status-normal { color: #93c5fd; }
-          :root[data-cx-theme="dark"] .badge.status-warning { color: #fcd34d; }
-          :root[data-cx-theme="dark"] .badge.status-urgent { color: #fca5a5; }
-          :root[data-cx-theme="dark"] .badge.status-done { color: #86efac; }
+          :root[data-cx-theme="dark"] .badge.status-normal, [data-cx-theme="dark"] .badge.status-normal { color: #93c5fd; }
+          :root[data-cx-theme="dark"] .badge.status-warning, [data-cx-theme="dark"] .badge.status-warning { color: #fcd34d; }
+          :root[data-cx-theme="dark"] .badge.status-urgent, [data-cx-theme="dark"] .badge.status-urgent { color: #fca5a5; }
+          :root[data-cx-theme="dark"] .badge.status-done, [data-cx-theme="dark"] .badge.status-done { color: #86efac; }
           /* 文档流内临近截止提醒条（显眼且零遮挡） */
           .deadline-reminder-banner.is-inflow {
             position: relative !important;
@@ -9125,7 +9172,7 @@
             color: var(--cx-text) !important;
             box-shadow: none !important;
           }
-          :root[data-cx-theme="dark"] .deadline-reminder-banner.is-inflow {
+          :root[data-cx-theme="dark"] .deadline-reminder-banner.is-inflow, [data-cx-theme="dark"] .deadline-reminder-banner.is-inflow {
             background: rgba(245, 158, 11, 0.14) !important;
           }
           .deadline-reminder-banner-icon { color: #d97706 !important; display: inline-flex; align-items: center; }
@@ -9326,7 +9373,7 @@
             background: rgba(245, 158, 11, 0.12);
             color: #b45309;
           }
-          :root[data-cx-theme="dark"] .cx-inline-banner.is-warn {
+          :root[data-cx-theme="dark"] .cx-inline-banner.is-warn, [data-cx-theme="dark"] .cx-inline-banner.is-warn {
             color: #fcd34d;
           }
           .cx-inline-banner.is-error {
@@ -10380,7 +10427,7 @@
                 vue.createVNode("div", { class: "cx-topbar-title" }, [
                   cxIcon("user", 16),
                   `${greeting.value}，${userName.value}`,
-                  vue.createVNode("span", { class: "cx-version-pill" }, "v2.6.0-beta.11")
+                  vue.createVNode("span", { class: "cx-version-pill" }, "v2.6.0-beta.12")
                 ]),
                 vue.createVNode("span", { class: "cx-topbar-date" }, dateInfo.value)
               ]),
