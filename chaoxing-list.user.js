@@ -5307,6 +5307,8 @@
       let deadlineReminderState = getDeadlineReminderState();
       let deadlineReminderTimer = null;
       let deadlineReminderEvaluationTimer = null;
+      let scheduledSyncTimer = null;
+      let cacheCleanupTimer = null;
       let deadlineReminderEvaluationInProgress = false;
       let deadlineReminderEvaluationQueued = false;
       const systemNotifiedReminderIds = new Set();
@@ -6024,11 +6026,49 @@
       const getDashboardTodoPreviewItems = () =>
         sortItems(filteredTodoItems.value, 'todo', 'urgent').slice(0, 2);
 
+      const getActivityMergeKey = (item) => {
+        if (!item) return '';
+        if (item.id !== undefined && item.id !== null && String(item.id).trim() !== '') return `id:${item.id}`;
+        return `${item.courseId || ''}|${item.classId || ''}|${item.type || ''}|${item.title || ''}`;
+      };
+
+      const mergePreservingPreviousActivities = (freshList, prevList) => {
+        const merged = [];
+        const seenKeys = new Set();
+        for (const item of (Array.isArray(freshList) ? freshList : [])) {
+          const key = getActivityMergeKey(item);
+          if (key && seenKeys.has(key)) continue;
+          if (key) seenKeys.add(key);
+          merged.push(item);
+        }
+        for (const item of (Array.isArray(prevList) ? prevList : [])) {
+          const key = getActivityMergeKey(item);
+          if (key && seenKeys.has(key)) continue;
+          if (key) seenKeys.add(key);
+          merged.push(item);
+        }
+        return merged;
+      };
+
+      const syncHomeworkToTodo = (tasks) => {
+        const list = Array.isArray(tasks) ? tasks : [];
+        const pendingHomework = list.filter(t => t.uncommitted).map(t => ({
+          ...t,
+          info: t.leftTime,
+          isUrgent: isTodoItemUrgent({ ...t, info: t.leftTime })
+        }));
+        todoItems.value = [...pendingHomework, ...todoItems.value.filter(item => item.type !== '作业')]
+          .sort(compareTodoItemsByDeadline);
+        scheduleDeadlineReminderEvaluation();
+      };
+
       // 获取待办任务数据
-      const loadTodoData = async () => {
+      const loadTodoData = async (refreshedHomeworkTasks = null) => {
         loading.value.todo = true;
-        const currentTasks = extractTasks();
-        const pendingTasks = currentTasks.filter(t => t.uncommitted).map(t => ({
+        const baseHomework = Array.isArray(refreshedHomeworkTasks)
+          ? refreshedHomeworkTasks
+          : (homeworkItems.value.length > 0 ? homeworkItems.value : extractTasks());
+        const pendingTasks = baseHomework.filter(t => t.uncommitted).map(t => ({
           ...t,
           info: t.leftTime
         }));
@@ -6036,7 +6076,7 @@
         let pendingExams = [];
         const seenExamIds = new Set();
 
-        // 先发布已从当前页面读到的作业，避免等待考试接口期间漏掉临近截止提醒。
+        // 先发布已读到的作业，避免等待考试接口期间漏掉临近截止提醒。
         todoItems.value = [...pendingTasks, ...todoItems.value.filter(item => item.isActivity || item.type === '考试')]
           .sort(compareTodoItemsByDeadline);
         scheduleDeadlineReminderEvaluation();
@@ -6071,8 +6111,16 @@
           });
         } catch (e) { console.error("Fetch exams from table failed", e); }
 
+        const latestHomeworkSource = Array.isArray(refreshedHomeworkTasks)
+          ? refreshedHomeworkTasks
+          : (homeworkItems.value.length > 0 ? homeworkItems.value : baseHomework);
+        const latestPendingTasks = latestHomeworkSource.filter(t => t.uncommitted).map(t => ({
+          ...t,
+          info: t.leftTime
+        }));
+
         // 课程任务由 loadActivitiesData 统一读取；保留已先完成加载的活动，避免并发请求覆盖首页待办。
-        todoItems.value = [...pendingTasks, ...pendingExams, ...todoItems.value.filter(item => item.isActivity)]
+        todoItems.value = [...latestPendingTasks, ...pendingExams, ...todoItems.value.filter(item => item.isActivity)]
           .sort(compareTodoItemsByDeadline);
 
         // 计算紧急任务
@@ -6085,15 +6133,18 @@
       // 获取作业数据
       const loadHomeworkData = async () => {
         loading.value.homework = true;
+        let freshTasks = homeworkItems.value;
         try {
           const res = await fetch('https://mooc1-api.chaoxing.com/work/stu-work');
           const text = await res.text();
           const parser = new DOMParser();
           const doc = parser.parseFromString(text, 'text/html');
-          homeworkItems.value = extractTasks(doc);
-          scheduleDeadlineReminderEvaluation();
+          freshTasks = extractTasks(doc);
+          homeworkItems.value = freshTasks;
+          syncHomeworkToTodo(freshTasks);
         } catch (e) { console.error('[仪表盘] 获取作业失败:', e); }
         loading.value.homework = false;
+        return freshTasks;
       };
 
       // 获取考试数据
@@ -6113,6 +6164,8 @@
       // 获取课程任务数据（两阶段节流：先秒出课堂活动，再后台缓速补齐任务引擎，兼顾 429 风控）
       const loadActivitiesData = async () => {
         if (loading.value.activities || activitiesFetched.value) return;
+        const previousActivities = Array.isArray(activitiesItems.value) ? [...activitiesItems.value] : [];
+        const hadExistingActivities = activitiesLoaded.value && previousActivities.length > 0;
         loading.value.activities = true;
         activitiesLoadFailed.value = false;
         activitiesLoadIssues.value = [];
@@ -6149,8 +6202,8 @@
             }
           }
 
-          // 阶段一完成，立刻渲染课堂活动
-          if (classroomActivities.length > 0 || !activitiesLoaded.value) {
+          // 阶段一完成，仅在冷启动无旧数据时提前渲染课堂活动，避免刷新中途丢失任务引擎旧项
+          if (!hadExistingActivities && (classroomActivities.length > 0 || !activitiesLoaded.value)) {
             activitiesItems.value = [...classroomActivities];
             syncActivitiesToTodo(activitiesItems.value);
           }
@@ -6193,7 +6246,14 @@
           }
           activitiesLoadIssues.value = rawIssues;
           const hasReadIssues = rawIssues.length > 0;
-          if (!hasReadIssues || mergedActivities.length > 0) {
+          if (!hasReadIssues) {
+            activitiesItems.value = mergedActivities;
+            syncActivitiesToTodo(mergedActivities);
+          } else if (hadExistingActivities) {
+            const preserved = mergePreservingPreviousActivities(mergedActivities, previousActivities);
+            activitiesItems.value = preserved;
+            syncActivitiesToTodo(preserved);
+          } else if (mergedActivities.length > 0) {
             activitiesItems.value = mergedActivities;
             syncActivitiesToTodo(mergedActivities);
           }
@@ -6901,7 +6961,8 @@
         if (!isManual && now - lastLightRefreshAt < LIGHT_REFRESH_MIN_INTERVAL) return;
         lightRefreshing.value = true;
         try {
-          await Promise.all([loadHomeworkData(), loadExamData(), loadTodoData()]);
+          const freshHomework = await loadHomeworkData();
+          await Promise.all([loadExamData(), loadTodoData(freshHomework)]);
           lastLightRefreshAt = Date.now();
           if (isManual) notifySettingsSaved('已轻量刷新作业、考试与待办');
         } finally {
@@ -6913,7 +6974,8 @@
         const due = isScheduledSyncDueNow(settings.value);
         if (!due) return;
         markScheduledSyncTriggered(due.todayKey, due.dueSlots, due.triggeredToday);
-        await Promise.all([loadTodoData(), loadHomeworkData(), loadExamData()]);
+        const freshHomework = await loadHomeworkData();
+        await Promise.all([loadExamData(), loadTodoData(freshHomework)]);
         retryActivitiesData();
       };
 
@@ -6949,7 +7011,8 @@
         applyThemeMode(settings.value.themeMode);
         cleanupDashboardCache();
         hydrateShortTermCache();
-        setInterval(cleanupDashboardCache, DASHBOARD_CACHE_TTL);
+        cacheCleanupTimer = setInterval(cleanupDashboardCache, DASHBOARD_CACHE_TTL);
+        scheduledSyncTimer = setInterval(() => { checkScheduledSync(); }, 30 * 1000);
         window.addEventListener('focus', scheduleDeadlineReminderEvaluation);
         window.addEventListener('keydown', handleGlobalKeydown);
         document.addEventListener('visibilitychange', handleReminderPageVisibility);
@@ -6977,6 +7040,8 @@
       vue.onUnmounted(() => {
         if (deadlineReminderTimer) clearInterval(deadlineReminderTimer);
         if (deadlineReminderEvaluationTimer !== null) clearTimeout(deadlineReminderEvaluationTimer);
+        if (scheduledSyncTimer) clearInterval(scheduledSyncTimer);
+        if (cacheCleanupTimer) clearInterval(cacheCleanupTimer);
         window.removeEventListener('focus', scheduleDeadlineReminderEvaluation);
         window.removeEventListener('keydown', handleGlobalKeydown);
         window.removeEventListener('resize', updateTourSpotlight);
