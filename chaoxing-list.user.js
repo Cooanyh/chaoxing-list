@@ -10151,15 +10151,27 @@
                     // 课程进度 Linear 双列精密行布局（移除内联悬浮窗，改用全局按需 Popover）
                     ? vue.createVNode("div", { class: "cx-progress-detail-grid" },
                         sortedItems.map(item => {
+                          const itemKey = getItemKey(item, 'progress');
+                          const isChecked = selectMode.value && selectedForIgnore.value.has(itemKey);
                           const isEmpty = isZeroTaskCourse(item);
                           const rate = parseInt(item.completionRate) || 0;
                           const rateClass = isEmpty ? 'empty' : (rate >= 100 ? 'complete' : (rate >= 60 ? 'warning' : (rate >= 30 ? 'normal' : 'danger')));
                           return vue.createVNode("div", {
-                            class: "cx-progress-detail-row",
+                            class: `cx-progress-detail-row ${isChecked ? 'is-checked-danger' : ''}`,
                             onMouseenter: (e) => handleProgressItemHover(e, item),
                             onMouseleave: handleProgressItemLeave,
-                            onClick: () => { if (item.studyDataUrl) window.open(item.studyDataUrl, '_blank'); }
+                            onClick: () => {
+                              if (selectMode.value) {
+                                toggleSelectItem(item, 'progress');
+                              } else if (item.studyDataUrl) {
+                                window.open(item.studyDataUrl, '_blank');
+                              }
+                            }
                           }, [
+                            selectMode.value ? vue.createVNode("div", {
+                              class: `select-checkbox ${isChecked ? 'checked' : ''}`,
+                              onClick: (e) => { e.stopPropagation(); toggleSelectItem(item, 'progress'); }
+                            }, isChecked ? cxIcon("check", 12) : "") : null,
                             vue.createVNode("div", { class: "progress-item-main" }, [
                               vue.createVNode("div", { class: "progress-item-title" }, item.courseName),
                               vue.createVNode("div", { class: "progress-bar" }, [
@@ -10581,8 +10593,11 @@
               ? loading.value.exam
               : (loading.value.activities && !activitiesLoaded.value) || (!activitiesLoaded.value && !activitiesLoadFailed.value);
 
-        const refreshActiveTab = () => {
-          if (activeTab === 'todo') loadTodoData();
+        const refreshActiveTab = async () => {
+          if (activeTab === 'todo') {
+            const freshHomework = await loadHomeworkData();
+            await loadTodoData(freshHomework);
+          }
           else if (activeTab === 'homework') loadHomeworkData();
           else if (activeTab === 'exam') loadExamData();
           else retryActivitiesData();
