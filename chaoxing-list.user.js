@@ -5192,7 +5192,12 @@
         return selected.length ? `已选 ${selected.length} 类` : '默认不显示';
       };
       const toggleCourseIgnored = (course, checked) => {
-        if (checked) ignoreCourse(course); else unignoreCourse(course);
+        if (checked) {
+          ignoreCourse(course);
+        } else {
+          unignoreCourse(course);
+          if (activitiesFetched.value) scheduleRestoredCourseActivities([course]);
+        }
         ignoredVersion.value++;
       };
       const toggleBulkIgnoreType = (key, checked) => {
@@ -5329,14 +5334,21 @@
       };
 
       const batchRestore = () => {
-        unignoreByKeys(Array.from(selectedForRestore.value));
+        const keys = Array.from(selectedForRestore.value);
+        unignoreByKeys(keys);
         selectedForRestore.value = new Set();
         ignoredVersion.value++;
+        if (activitiesFetched.value && keys.some(k => k.startsWith(COURSE_IGNORE_PREFIX))) {
+          scheduleRestoredCourseActivitiesByKeys(keys);
+        }
       };
 
       const restoreSingle = (key) => {
         unignoreByKey(key);
         ignoredVersion.value++;
+        if (activitiesFetched.value && String(key || '').startsWith(COURSE_IGNORE_PREFIX)) {
+          scheduleRestoredCourseActivitiesByKeys([key]);
+        }
       };
 
       const matchesSearchQuery = (item) => {
@@ -5390,6 +5402,9 @@
       let deadlineReminderEvaluationTimer = null;
       let scheduledSyncTimer = null;
       let cacheCleanupTimer = null;
+      let restoredCourseSyncTimer = null;
+      const pendingRestoredCourses = new Map();
+      const queriedActivityCourseKeys = new Set();
       let deadlineReminderEvaluationInProgress = false;
       let deadlineReminderEvaluationQueued = false;
       const systemNotifiedReminderIds = new Set();
@@ -6012,9 +6027,13 @@
       };
 
       const batchProgressRestore = () => {
-        unignoreByKeys(Array.from(progressIgnoredForRestore.value));
+        const keys = Array.from(progressIgnoredForRestore.value);
+        unignoreByKeys(keys);
         progressIgnoredForRestore.value = new Set();
         ignoredVersion.value++;
+        if (activitiesFetched.value && keys.some(k => k.startsWith(COURSE_IGNORE_PREFIX))) {
+          scheduleRestoredCourseActivitiesByKeys(keys);
+        }
       };
 
 
@@ -6326,6 +6345,7 @@
               classroomActivities.push(...(r.items || []));
               if (r.rateLimited) batchHitLimit = true;
             }
+            batch.forEach(c => queriedActivityCourseKeys.add(getCourseActivityKey(c)));
             if (batchHitLimit) {
               consecutiveRateLimits++;
               currentDelayMs = 1200;
@@ -6403,6 +6423,80 @@
           activitiesLoadFailed.value = true;
         }
         loading.value.activities = false;
+      };
+
+      const refreshActivitiesForSpecificCourses = async (coursesList, { taskEngineOnly = false } = {}) => {
+        const uniqueCourses = [];
+        const targetKeys = new Set();
+        for (const c of (Array.isArray(coursesList) ? coursesList : [])) {
+          if (!c?.courseId || !c?.clazzId) continue;
+          const k = getCourseActivityKey(c);
+          if (targetKeys.has(k)) continue;
+          targetKeys.add(k);
+          uniqueCourses.push(c);
+        }
+        if (uniqueCourses.length === 0) return;
+
+        const fetchedItems = [];
+        for (let i = 0; i < uniqueCourses.length; i++) {
+          const course = uniqueCourses[i];
+          if (i > 0) await delay(180 + Math.floor(Math.random() * 60));
+          if (!taskEngineOnly) {
+            const clsRes = await fetchCourseClassroomActivities(course);
+            fetchedItems.push(...(clsRes.items || []));
+            queriedActivityCourseKeys.add(getCourseActivityKey(course));
+          }
+          const teRes = await fetchCourseTaskEngineActivities(course);
+          fetchedItems.push(...(teRes.items || []));
+        }
+
+        const keptExisting = (activitiesItems.value || []).filter(item => {
+          const itemCourseKey = `${item.courseId || ''}_${item.clazzId || item.classId || ''}`;
+          if (!targetKeys.has(itemCourseKey)) return true;
+          if (taskEngineOnly && item.source !== 'task_engine') return true;
+          return false;
+        });
+        const nextActivities = mergePreservingPreviousActivities(keptExisting, fetchedItems);
+        activitiesItems.value = nextActivities;
+        activitiesLoaded.value = true;
+        syncActivitiesToTodo(nextActivities);
+        if (settings.value.shortTermCacheEnabled && activitiesLoadIssues.value.length === 0) {
+          saveDashboardCache('activities-v2', nextActivities);
+        }
+      };
+
+      const scheduleRestoredCourseActivities = (courses) => {
+        for (const c of (courses || [])) {
+          if (!c?.courseId) continue;
+          const k = getCourseActivityKey(c);
+          if (!queriedActivityCourseKeys.has(k) && !isCourseIgnored(c)) {
+            pendingRestoredCourses.set(k, c);
+          }
+        }
+        if (pendingRestoredCourses.size === 0) return;
+        if (scheduledSyncTimer) clearInterval(scheduledSyncTimer);
+        if (restoredCourseSyncTimer) clearTimeout(restoredCourseSyncTimer);
+        restoredCourseSyncTimer = setTimeout(() => {
+          restoredCourseSyncTimer = null;
+          const batch = Array.from(pendingRestoredCourses.values());
+          pendingRestoredCourses.clear();
+          if (batch.length > 0) refreshActivitiesForSpecificCourses(batch);
+        }, 250);
+      };
+
+      const scheduleRestoredCourseActivitiesByKeys = async (keys) => {
+        const courseKeys = (keys || []).filter(k => String(k).startsWith(COURSE_IGNORE_PREFIX));
+        if (courseKeys.length === 0) return;
+        const knownCourses = courseProgressItems.value.length > 0
+          ? courseProgressItems.value
+          : (settingsCourses.value.length > 0 ? settingsCourses.value : await fetchCourseList());
+        const keySet = new Set(courseKeys);
+        const matched = knownCourses.filter(c => keySet.has(getCourseIgnoreKey(c)));
+        if (matched.length > 0) {
+          scheduleRestoredCourseActivities(matched);
+        } else {
+          retryActivitiesData();
+        }
       };
 
       const retryActivitiesData = () => {
@@ -7178,6 +7272,7 @@
         if (deadlineReminderTimer) clearInterval(deadlineReminderTimer);
         if (deadlineReminderEvaluationTimer !== null) clearTimeout(deadlineReminderEvaluationTimer);
         if (scheduledSyncTimer) clearInterval(scheduledSyncTimer);
+        if (restoredCourseSyncTimer) clearTimeout(restoredCourseSyncTimer);
         if (cacheCleanupTimer) clearInterval(cacheCleanupTimer);
         window.removeEventListener('focus', scheduleDeadlineReminderEvaluation);
         window.removeEventListener('keydown', handleGlobalKeydown);
@@ -10595,14 +10690,30 @@
               ? loading.value.exam
               : (loading.value.activities && !activitiesLoaded.value) || (!activitiesLoaded.value && !activitiesLoadFailed.value);
 
+        const refreshRoutedTaskEngineByType = async (targetType) => {
+          const routed = (activitiesItems.value || []).filter(item => item.type === targetType && item.source === 'task_engine');
+          if (routed.length === 0) return;
+          const courses = routed.map(item => ({
+            courseId: item.courseId,
+            clazzId: item.clazzId || item.classId,
+            courseName: item.course || item.courseName || ''
+          }));
+          await refreshActivitiesForSpecificCourses(courses, { taskEngineOnly: true });
+        };
+
         const refreshActiveTab = async () => {
           if (activeTab === 'todo') {
             const freshHomework = await loadHomeworkData();
             await loadTodoData(freshHomework);
+          } else if (activeTab === 'homework') {
+            await loadHomeworkData();
+            await refreshRoutedTaskEngineByType('作业');
+          } else if (activeTab === 'exam') {
+            await loadExamData();
+            await refreshRoutedTaskEngineByType('考试');
+          } else {
+            retryActivitiesData();
           }
-          else if (activeTab === 'homework') loadHomeworkData();
-          else if (activeTab === 'exam') loadExamData();
-          else retryActivitiesData();
         };
 
         const getRowDotClass = (tab, item) => {
