@@ -6,3 +6,7 @@
 
 # 独立浏览器会话临时文件
 /.playwright-cli/
+
+# Node & 构建产物
+/node_modules/
+/dist/

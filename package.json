@@ -1,0 +1,30 @@
+{
+  "name": "chaoxing-list",
+  "private": true,
+  "version": "2.6.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "build:sync": "vite build && node -e \"import('node:fs').then(fs => fs.copyFileSync('dist/chaoxing-list.user.js', 'chaoxing-list.user.js'))\"",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@formkit/auto-animate": "^0.8.2",
+    "@radix-ui/react-popover": "^1.1.6",
+    "cmdk": "^1.0.4",
+    "lucide-react": "^0.475.0",
+    "motion": "^12.4.7",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "sonner": "^2.0.1",
+    "vaul": "^1.1.2"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.9",
+    "@vitejs/plugin-react": "^4.3.4",
+    "tailwindcss": "^4.0.9",
+    "vite": "^6.2.0",
+    "vite-plugin-monkey": "^5.0.0"
+  }
+}
