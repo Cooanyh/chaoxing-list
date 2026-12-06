@@ -83,7 +83,7 @@ export default function TaskPanel({
 }) {
   const { portalContainer } = usePortalContainer();
   const [coursePopoverOpen, setCoursePopoverOpen] = useState(false);
-  const [collapsedGroups, setCollapsedGroups] = useState(() => new Set());
+  const [collapsedGroups, setCollapsedGroups] = useState(() => new Set(['far']));
   const [visibleLimit, setVisibleLimit] = useState(60);
   const [taskListRef] = useAutoAnimate({ duration: 200 });
 
@@ -139,21 +139,24 @@ export default function TaskPanel({
     const groups = [
       { key: 'urgent', label: '24 小时内 · 紧急焦点', urgent: true, rows: [] },
       { key: 'week', label: '本周截止', urgent: false, rows: [] },
-      { key: 'later', label: '后续安排', urgent: false, rows: [] },
-      { key: 'done', label: '已完成 / 本地已处理', urgent: false, rows: [] }
+      { key: 'month', label: '本月安排', urgent: false, rows: [] },
+      { key: 'far', label: '远期 / 无明确截止（点击展开）', urgent: false, rows: [] },
+      { key: 'done', label: '已完成 / 已截止', urgent: false, rows: [] }
     ];
     for (const item of pagedTasks) {
       const times = getTaskDisplayTimes(item, nowTick);
       const localDone = isLocallyDone(item, currentSection);
       const serverDone = isItemCompletedOnServer(item, currentSection);
       if (localDone || serverDone || (Number.isFinite(times.secLeft) && times.secLeft < 0)) {
-        groups[3].rows.push({ item, times, localDone, serverDone });
+        groups[4].rows.push({ item, times, localDone, serverDone });
       } else if (Number.isFinite(times.secLeft) && times.secLeft <= 24 * 3600) {
         groups[0].rows.push({ item, times, localDone, serverDone });
       } else if (Number.isFinite(times.secLeft) && times.secLeft <= 7 * 24 * 3600) {
         groups[1].rows.push({ item, times, localDone, serverDone });
-      } else {
+      } else if (Number.isFinite(times.secLeft) && times.secLeft <= 30 * 24 * 3600) {
         groups[2].rows.push({ item, times, localDone, serverDone });
+      } else {
+        groups[3].rows.push({ item, times, localDone, serverDone });
       }
     }
     return groups.filter((g) => g.rows.length > 0);
@@ -396,7 +399,7 @@ export default function TaskPanel({
       )}
 
       {/* 限高独立滚动 + 吸顶可折叠分组 */}
-      <div ref={taskListRef} className="slim-scroll max-h-[540px] overflow-y-auto">
+      <div ref={taskListRef} className="slim-scroll max-h-[calc(100vh-215px)] min-h-[400px] overflow-y-auto">
         {groupedTasks.length === 0 ? (
           <div className="py-12 text-center text-[13px] text-slate-400">当前筛选下暂无任务</div>
         ) : (

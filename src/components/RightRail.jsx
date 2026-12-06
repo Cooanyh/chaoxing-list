@@ -145,19 +145,15 @@ export default function RightRail({
           )}
         </div>
 
-        <div className="slim-scroll max-h-[268px] divide-y divide-slate-100 overflow-y-auto px-4 dark:divide-neutral-800/80">
-          {urgentTasks.length === 0 ? (
-            <div className="py-8 text-center text-[12.5px] text-slate-400 dark:text-neutral-500">
-              暂无 24 小时内紧急待办
-            </div>
-          ) : (
-            urgentTasks.map((t, idx) => {
+        {urgentTasks.length > 0 ? (
+          <div className="slim-scroll max-h-[250px] divide-y divide-slate-100 overflow-y-auto px-4 dark:divide-neutral-800/80">
+            {urgentTasks.map((t, idx) => {
               const times = getTaskDisplayTimes(t, nowTick);
               return (
                 <div
                   key={`${t.title}-${idx}`}
                   onClick={() => onOpenTask(t, 'todo')}
-                  className="flex cursor-pointer items-center justify-between gap-3 py-3 transition hover:opacity-85"
+                  className="flex cursor-pointer items-center justify-between gap-3 py-2.5 transition hover:opacity-85"
                 >
                   <div className="min-w-0">
                     <div className="truncate text-[13.5px] font-medium text-neutral-900 dark:text-neutral-100">
@@ -173,9 +169,13 @@ export default function RightRail({
                   </span>
                 </div>
               );
-            })
-          )}
-        </div>
+            })}
+          </div>
+        ) : (
+          <div className="px-4 py-2.5 text-[12px] text-neutral-500 dark:text-neutral-400">
+            今日暂无 24 小时内紧急截止任务
+          </div>
+        )}
       </div>
 
       {/* 课程进度卡 */}
@@ -237,7 +237,12 @@ export default function RightRail({
           </div>
         </div>
 
-        <div ref={courseListRef} className="slim-scroll max-h-[300px] space-y-2.5 overflow-y-auto p-4">
+        <div
+          ref={courseListRef}
+          className={`slim-scroll space-y-2.5 overflow-y-auto p-4 ${
+            urgentTasks.length === 0 ? 'max-h-[calc(100vh-310px)] min-h-[260px]' : 'max-h-[340px]'
+          }`}
+        >
           {showIgnoredCourses ? (
             ignoredCourses.length === 0 ? (
               <div className="py-6 text-center text-[12.5px] text-slate-400 dark:text-neutral-500">暂无已忽略课程</div>

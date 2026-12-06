@@ -181,7 +181,7 @@ export default function SettingsDrawer({
   return (
     <Drawer.Portal container={portalContainer || undefined}>
       <Drawer.Overlay className="fixed inset-0 z-40 bg-slate-950/35" />
-      <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[86vh] max-w-[780px] flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white text-neutral-900 shadow-2xl outline-none dark:border-neutral-700 dark:bg-[#1A1A1E] dark:text-neutral-100">
+      <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[86vh] max-w-[860px] flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white text-neutral-900 shadow-2xl outline-none dark:border-neutral-700 dark:bg-[#1A1A1E] dark:text-neutral-100">
         <div className="mx-auto mt-3 mb-2 h-1.5 w-10 shrink-0 rounded-full bg-slate-300 dark:bg-neutral-700" />
 
         <div className="flex items-center justify-between border-b border-slate-100 px-6 pb-3 dark:border-neutral-800">
@@ -206,39 +206,40 @@ export default function SettingsDrawer({
           </button>
         </div>
 
-        {/* 导航 Tab */}
-        <div className="flex flex-wrap gap-1 border-b border-slate-100 px-6 py-2.5 dark:border-neutral-800">
-          {SECTIONS.map((sec) => {
-            const Icon = sec.icon;
-            const active = activeSection === sec.key;
-            return (
-              <button
-                key={sec.key}
-                type="button"
-                onClick={() => {
-                  setActiveSection(sec.key);
-                  if (sec.key === 'ignore' && allCoursesList.length === 0) {
-                    onLoadCourses();
-                  }
-                }}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-medium transition ${
-                  active
-                    ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
-                    : 'text-slate-600 hover:bg-slate-100 dark:text-neutral-400 dark:hover:bg-neutral-800'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                <span>{sec.label}</span>
-              </button>
-            );
-          })}
-        </div>
+        {/* 桌面双栏 / 移动上下栏 */}
+        <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
+          <div className="flex shrink-0 flex-wrap gap-1 border-b border-slate-100 px-4 py-2.5 sm:w-44 sm:flex-col sm:border-r sm:border-b-0 sm:px-3 sm:py-4 dark:border-neutral-800">
+            {SECTIONS.map((sec) => {
+              const Icon = sec.icon;
+              const active = activeSection === sec.key;
+              return (
+                <button
+                  key={sec.key}
+                  type="button"
+                  onClick={() => {
+                    setActiveSection(sec.key);
+                    if (sec.key === 'ignore' && allCoursesList.length === 0) {
+                      onLoadCourses();
+                    }
+                  }}
+                  className={`inline-flex items-center gap-2 rounded-lg px-3 py-2 text-left text-[12.5px] font-medium transition ${
+                    active
+                      ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
+                      : 'text-neutral-600 hover:bg-slate-100 dark:text-neutral-300 dark:hover:bg-neutral-800'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" />
+                  <span>{sec.label}</span>
+                </button>
+              );
+            })}
+          </div>
 
-        {/* 内容区 */}
-        <div
-          data-vaul-no-drag=""
-          className="slim-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-4 text-neutral-900 dark:text-neutral-100"
-        >
+          {/* 内容区 */}
+          <div
+            data-vaul-no-drag=""
+            className="slim-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-4 text-neutral-900 dark:text-neutral-100"
+          >
           {activeSection === 'general' && (
             <div className="space-y-3">
               <div className="flex items-center justify-between rounded-xl border border-slate-100 p-3.5 dark:border-neutral-800">
@@ -754,6 +755,7 @@ export default function SettingsDrawer({
               </div>
             </div>
           )}
+          </div>
         </div>
       </Drawer.Content>
     </Drawer.Portal>

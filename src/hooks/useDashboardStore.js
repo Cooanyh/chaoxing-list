@@ -23,8 +23,10 @@ import {
   extractExams,
   extractExamsFromTable,
   extractTasks,
+  getTaskDeadlineTimestamp,
   isTodoItemUrgent,
-  mergeExams
+  mergeExams,
+  parseTaskRemainingMinutes
 } from '../core/parsers.js';
 import {
   acknowledgeReminderBatch,
@@ -604,11 +606,18 @@ export function useDashboardStore({ initialView = 'dashboard' } = {}) {
     });
   }, [effectiveProgress, ignoredVersion, settings]);
 
-  // 24h 紧急焦点
+  // 24h 紧急焦点：严格只收录有明确截止时间且剩余 0~24h 的未完成硬性 DDL
   const urgentTasks = useMemo(() => {
-    return todoList.filter(
-      (item) => !isLocallyDone(item, 'todo') && isTodoItemUrgent(item, nowTick)
-    );
+    return todoList.filter((item) => {
+      if (isLocallyDone(item, 'todo')) return false;
+      const deadlineMs = getTaskDeadlineTimestamp(item);
+      if (Number.isFinite(deadlineMs)) {
+        const remMs = deadlineMs - nowTick;
+        return remMs > 0 && remMs <= 24 * 3600 * 1000;
+      }
+      const remMin = parseTaskRemainingMinutes(item?.leftTime || item?.timeLeft || item?.info || '');
+      return Number.isFinite(remMin) && remMin > 0 && remMin <= 24 * 60;
+    });
   }, [isLocallyDone, nowTick, todoList]);
 
   // 临近截止提醒评估
