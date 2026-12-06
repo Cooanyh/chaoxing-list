@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { toast } from 'sonner';
 import {
   DEADLINE_REMINDER_CHECK_INTERVAL,
@@ -143,9 +144,9 @@ export function useDashboardStore({ initialView = 'dashboard' } = {}) {
   const systemNotifiedIdsRef = useRef(new Set());
   const themeTriggerOriginRef = useRef(null);
 
-  // 每秒驱动实时倒计时
+  // 每分钟驱动一次列表时间文本更新（HH:MM:SS 秒级倒计时由独立叶子组件承担，避免根部全树每秒重渲染）
   useEffect(() => {
-    const id = setInterval(() => setNowTick(Date.now()), 1000);
+    const id = setInterval(() => setNowTick(Date.now()), 60000);
     return () => clearInterval(id);
   }, []);
 
@@ -155,51 +156,36 @@ export function useDashboardStore({ initialView = 'dashboard' } = {}) {
     return resolveSystemTheme();
   }, [settings.themeMode]);
 
-  useEffect(() => {
-    const apply = () => {
-      document.documentElement.classList.toggle('dark', resolvedTheme === 'dark');
-      document.documentElement.setAttribute('data-cx-theme', resolvedTheme);
+  const applyThemeDom = useCallback(
+    (mode, resolved, animate = false, origin = null) => {
+      document.documentElement.classList.toggle('dark', resolved === 'dark');
+      document.documentElement.setAttribute('data-cx-theme', resolved);
       if (shadowRootEl) {
-        shadowRootEl.classList.toggle('dark', resolvedTheme === 'dark');
-        shadowRootEl.setAttribute('data-cx-theme', resolvedTheme);
+        shadowRootEl.classList.toggle('dark', resolved === 'dark');
+        shadowRootEl.setAttribute('data-cx-theme', resolved);
       }
       try {
-        localStorage.setItem(HOST_THEME_STORAGE_KEY, settings.themeMode);
+        localStorage.setItem(HOST_THEME_STORAGE_KEY, mode);
         if (window.parent && window.parent !== window) {
           window.parent.postMessage(
             {
               type: 'chaoxing-list-theme-sync',
-              themeMode: settings.themeMode,
-              resolved: resolvedTheme,
-              animate: Boolean(themeTriggerOriginRef.current),
-              origin: themeTriggerOriginRef.current
+              themeMode: mode,
+              resolved,
+              animate,
+              origin
             },
             '*'
           );
         }
       } catch {}
-    };
+    },
+    [shadowRootEl]
+  );
 
-    const origin = themeTriggerOriginRef.current;
-    themeTriggerOriginRef.current = null;
-    if (origin && typeof document.startViewTransition === 'function') {
-      const endR = Math.hypot(
-        Math.max(origin.x, window.innerWidth - origin.x),
-        Math.max(origin.y, window.innerHeight - origin.y)
-      );
-      const transition = document.startViewTransition(apply);
-      transition.ready
-        .then(() => {
-          document.documentElement.animate(
-            { clipPath: [`circle(0px at ${origin.x}px ${origin.y}px)`, `circle(${endR}px at ${origin.x}px ${origin.y}px)`] },
-            { duration: 360, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', pseudoElement: '::view-transition-new(root)' }
-          );
-        })
-        .catch(() => {});
-    } else {
-      apply();
-    }
-  }, [resolvedTheme, settings.themeMode, shadowRootEl]);
+  useEffect(() => {
+    applyThemeDom(settings.themeMode, resolvedTheme, false, null);
+  }, [applyThemeDom, resolvedTheme, settings.themeMode]);
 
   const updateSetting = useCallback((key, value) => {
     setSettings((prev) => {
@@ -208,34 +194,76 @@ export function useDashboardStore({ initialView = 'dashboard' } = {}) {
     });
   }, []);
 
-  const cycleThemeMode = useCallback(
-    (originEvent) => {
+  const commitThemeWithTransition = useCallback(
+    (nextMode, originEvent) => {
+      const nextResolved =
+        nextMode === 'dark' || nextMode === 'light' ? nextMode : resolveSystemTheme();
+      const prevResolved = resolvedTheme;
+
+      let origin = null;
       if (originEvent?.currentTarget) {
         const rect = originEvent.currentTarget.getBoundingClientRect();
-        themeTriggerOriginRef.current = {
-          x: rect.left + rect.width * 0.5,
-          y: rect.top + rect.height * 0.5
-        };
+        origin = { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
       }
+
+      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+      const shouldAnimate =
+        Boolean(origin) &&
+        !reduced &&
+        prevResolved !== nextResolved &&
+        typeof document.startViewTransition === 'function';
+
+      if (!shouldAnimate) {
+        updateSetting('themeMode', nextMode);
+        applyThemeDom(nextMode, nextResolved, Boolean(origin), origin);
+        return;
+      }
+
+      const endR = Math.hypot(
+        Math.max(origin.x, window.innerWidth - origin.x),
+        Math.max(origin.y, window.innerHeight - origin.y)
+      );
+      const transition = document.startViewTransition(() => {
+        flushSync(() => {
+          updateSetting('themeMode', nextMode);
+        });
+        applyThemeDom(nextMode, nextResolved, true, origin);
+      });
+      transition.ready
+        .then(() => {
+          document.documentElement.animate(
+            {
+              clipPath: [
+                `circle(0px at ${origin.x}px ${origin.y}px)`,
+                `circle(${endR}px at ${origin.x}px ${origin.y}px)`
+              ]
+            },
+            {
+              duration: 420,
+              easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+              pseudoElement: '::view-transition-new(root)'
+            }
+          );
+        })
+        .catch(() => {});
+    },
+    [applyThemeDom, resolvedTheme, updateSetting]
+  );
+
+  const cycleThemeMode = useCallback(
+    (originEvent) => {
       const order = ['light', 'dark', 'system'];
       const next = order[(order.indexOf(settings.themeMode) + 1) % order.length];
-      updateSetting('themeMode', next);
+      commitThemeWithTransition(next, originEvent);
     },
-    [settings.themeMode, updateSetting]
+    [commitThemeWithTransition, settings.themeMode]
   );
 
   const setThemeModeExplicit = useCallback(
     (mode, originEvent) => {
-      if (originEvent?.currentTarget) {
-        const rect = originEvent.currentTarget.getBoundingClientRect();
-        themeTriggerOriginRef.current = {
-          x: rect.left + rect.width * 0.5,
-          y: rect.top + rect.height * 0.5
-        };
-      }
-      updateSetting('themeMode', mode);
+      commitThemeWithTransition(mode, originEvent);
     },
-    [updateSetting]
+    [commitThemeWithTransition]
   );
 
   // --- 数据加载（真实环境 vs 本地预览） ---

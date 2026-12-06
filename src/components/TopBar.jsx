@@ -44,7 +44,7 @@ export default function TopBar({
         <span className="shrink-0 rounded-full bg-blue-50 px-2 py-0.5 font-mono text-[11px] font-medium text-blue-600 dark:bg-blue-950/60 dark:text-blue-400">
           v{APP_VERSION}
         </span>
-        <span className="hidden shrink-0 text-[12px] text-slate-500 sm:inline dark:text-neutral-400">
+        <span className="hidden shrink-0 text-[12px] text-neutral-600 sm:inline dark:text-neutral-300">
           {getFormattedDate(nowTick)}
         </span>
       </div>

@@ -196,9 +196,14 @@ export function formatRelativeText(sec) {
   const totalSec = Math.floor(sec);
   if (totalSec < 60) return `剩余${totalSec}秒`;
   if (totalSec < 3600) return `剩余${Math.floor(totalSec / 60)}分钟`;
-  const h = Math.floor(totalSec / 3600);
-  const m = Math.floor((totalSec % 3600) / 60);
-  return `剩余${h}小时${m}分钟`;
+  if (totalSec < 86400) {
+    const h = Math.floor(totalSec / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    return `剩余${h}小时${m}分钟`;
+  }
+  const d = Math.floor(totalSec / 86400);
+  const h = Math.floor((totalSec % 86400) / 3600);
+  return h > 0 ? `剩余${d}天${h}小时` : `剩余${d}天`;
 }
 
 export function formatAbsoluteDeadlineFromTimestamp(targetMs, nowMs = Date.now()) {

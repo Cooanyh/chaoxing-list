@@ -535,10 +535,10 @@ export default function DetailView({
                             </span>
                           )}
                           <div className="min-w-0">
-                            <div className="truncate text-[13.5px] font-medium text-slate-800 dark:text-neutral-100">
+                            <div className="truncate text-[13.5px] font-medium text-neutral-900 dark:text-neutral-100">
                               {item.title}
                             </div>
-                            <div className="mt-0.5 truncate text-[11.5px] text-slate-400">
+                            <div className="mt-0.5 truncate text-[12px] text-neutral-600 dark:text-neutral-300">
                               {item.course || item.courseName} · {item.status || '进行中'}
                             </div>
                           </div>
@@ -546,11 +546,11 @@ export default function DetailView({
 
                         <div className="flex shrink-0 items-center gap-2.5">
                           {times.absoluteText && (
-                            <span className="hidden font-mono text-[11.5px] tabular-nums text-slate-400 sm:inline">
+                            <span className="hidden font-mono text-[12px] tabular-nums text-neutral-600 sm:inline dark:text-neutral-300">
                               {times.absoluteText}
                             </span>
                           )}
-                          <span className="font-mono text-[12px] tabular-nums text-slate-600 dark:text-neutral-300">
+                          <span className="font-mono text-[12px] tabular-nums text-neutral-700 dark:text-neutral-200">
                             {times.relativeText}
                           </span>
                           <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">

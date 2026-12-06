@@ -146,7 +146,7 @@ export default function TaskPanel({
       const times = getTaskDisplayTimes(item, nowTick);
       const localDone = isLocallyDone(item, currentSection);
       const serverDone = isItemCompletedOnServer(item, currentSection);
-      if (localDone || serverDone) {
+      if (localDone || serverDone || (Number.isFinite(times.secLeft) && times.secLeft < 0)) {
         groups[3].rows.push({ item, times, localDone, serverDone });
       } else if (Number.isFinite(times.secLeft) && times.secLeft <= 24 * 3600) {
         groups[0].rows.push({ item, times, localDone, serverDone });
@@ -408,13 +408,13 @@ export default function TaskPanel({
                   type="button"
                   data-group-toggle={group.key}
                   onClick={() => toggleGroup(group.key)}
-                  className="sticky top-0 z-10 flex w-full items-center justify-between border-b border-slate-100 bg-slate-50/95 px-4 py-1.5 text-left text-[11.5px] font-medium text-slate-500 hover:text-slate-800 dark:border-neutral-800 dark:bg-neutral-900/95 dark:text-neutral-400 dark:hover:text-neutral-200"
+                  className="sticky top-0 z-10 flex w-full items-center justify-between border-b border-slate-100 bg-slate-50/95 px-4 py-1.5 text-left text-[12px] font-semibold text-neutral-600 hover:text-neutral-900 dark:border-neutral-800 dark:bg-neutral-900/95 dark:text-neutral-300 dark:hover:text-neutral-100"
                 >
                   <span className="flex items-center gap-1.5">
-                    <ChevronDown className={`h-3 w-3 transition-transform ${collapsed ? '-rotate-90' : ''}`} />
+                    <ChevronDown className={`h-3.5 w-3.5 transition-transform ${collapsed ? '-rotate-90' : ''}`} />
                     <span className={group.urgent ? 'text-red-600 dark:text-red-400' : ''}>{group.label}</span>
                   </span>
-                  <span className="font-mono text-[11px] tabular-nums text-slate-400">{group.rows.length}</span>
+                  <span className="font-mono text-[11.5px] tabular-nums text-neutral-500 dark:text-neutral-400">{group.rows.length}</span>
                 </button>
 
                 {!collapsed &&
@@ -465,10 +465,10 @@ export default function TaskPanel({
                           <div className="flex min-w-0 items-baseline gap-1.5">
                             <span
                               title={item.title}
-                              className={`truncate text-[13px] font-medium ${
+                              className={`truncate text-[13.5px] font-medium ${
                                 done
-                                  ? 'text-slate-400 line-through dark:text-neutral-500'
-                                  : 'text-slate-800 dark:text-neutral-100'
+                                  ? 'text-neutral-400 line-through dark:text-neutral-500'
+                                  : 'text-neutral-900 dark:text-neutral-100'
                               }`}
                             >
                               {item.title}
@@ -476,7 +476,7 @@ export default function TaskPanel({
                             {courseName && (
                               <span
                                 title={courseName}
-                                className="hidden shrink-0 truncate text-[12px] text-slate-400 sm:inline sm:max-w-[190px] dark:text-neutral-500"
+                                className="hidden shrink-0 truncate text-[12.5px] text-neutral-600 sm:inline sm:max-w-[200px] dark:text-neutral-300"
                               >
                                 · {courseName}
                               </span>
@@ -484,15 +484,15 @@ export default function TaskPanel({
                           </div>
                         </div>
 
-                        <div className="flex shrink-0 items-center gap-2">
+                        <div className="flex shrink-0 items-center gap-2.5">
                           {times.absoluteText && (
-                            <span className="hidden font-mono text-[11.5px] tabular-nums text-slate-400 md:inline">
+                            <span className="hidden font-mono text-[12px] tabular-nums text-neutral-600 md:inline dark:text-neutral-300">
                               {times.absoluteText}
                             </span>
                           )}
                           <span
                             className={`font-mono text-[12px] tabular-nums ${
-                              isUrgent ? 'font-medium text-red-500 dark:text-red-400' : 'text-slate-500 dark:text-neutral-400'
+                              isUrgent ? 'font-semibold text-red-600 dark:text-red-400' : 'text-neutral-700 dark:text-neutral-200'
                             }`}
                           >
                             {times.relativeText}

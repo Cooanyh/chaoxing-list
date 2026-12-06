@@ -38,6 +38,14 @@ const ensureHostFallbackStyles = (propertiesCss) => {
       html[data-cx-theme="dark"] body {
         background-color: #0F0F12 !important;
       }
+      ::view-transition-old(root),
+      ::view-transition-new(root) {
+        animation: none !important;
+        mix-blend-mode: normal !important;
+      }
+      ::view-transition-new(root) {
+        z-index: 99999 !important;
+      }
     `;
     document.head.appendChild(resetStyle);
   }

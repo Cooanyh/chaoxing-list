@@ -111,7 +111,21 @@ export default function App({ initialView = 'dashboard' }) {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeKeyboardList, selectedId, shadowRootEl, store]);
+  }, [
+    activeKeyboardList,
+    selectedId,
+    shadowRootEl,
+    store.activeTab,
+    store.cmdkOpen,
+    store.courseFilter,
+    store.currentView,
+    store.settingsOpen,
+    store.showReminderDialog,
+    store.tourActive,
+    store.handleOpenTask,
+    store.setCmdkOpen,
+    store.setCourseFilter
+  ]);
 
   const isRefreshingAny =
     store.loadingState.homework ||
@@ -124,7 +138,7 @@ export default function App({ initialView = 'dashboard' }) {
       <div className="min-h-screen bg-black">
         <div
           vaul-drawer-wrapper=""
-          className={`min-h-screen origin-top bg-[#F5F6FA] text-slate-900 transition-[transform,border-radius,background-color] duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] dark:bg-[#0F0F12] dark:text-neutral-100 ${
+          className={`min-h-screen origin-top bg-[#F5F6FA] text-slate-900 transition-[transform,border-radius] duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] dark:bg-[#0F0F12] dark:text-neutral-100 ${
             store.settingsOpen ? 'scale-[0.965] translate-y-2 overflow-hidden rounded-2xl shadow-2xl' : ''
           }`}
         >

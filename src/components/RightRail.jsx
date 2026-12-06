@@ -1,10 +1,44 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useAutoAnimate } from '@formkit/auto-animate/react';
 import { BarChart2, Bell, RefreshCw, RotateCcw } from 'lucide-react';
 import { COURSE_IGNORE_PREFIX } from '../core/constants.js';
 import { formatClockHMS, getTaskDisplayTimes } from '../core/parsers.js';
 import { getIgnoredItems } from '../core/storage.js';
 import CourseProgressHoverPopover from './CourseProgressHoverPopover.jsx';
+
+const URGENT_BADGE_STYLE = {
+  red: 'border-red-200 bg-red-50 text-red-600 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-400',
+  orange: 'border-orange-200 bg-orange-50 text-orange-600 dark:border-orange-900/60 dark:bg-orange-950/50 dark:text-orange-400',
+  amber: 'border-amber-200 bg-amber-50 text-amber-600 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-400',
+  green: 'border-emerald-200 bg-emerald-50 text-emerald-600 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-400',
+  blue: 'border-blue-200 bg-blue-50 text-blue-600 dark:border-blue-900/60 dark:bg-blue-950/50 dark:text-blue-400'
+};
+
+const getUrgentBadgeTone = (type = '') => {
+  if (type === '考试') return URGENT_BADGE_STYLE.red;
+  if (type.includes('分组')) return URGENT_BADGE_STYLE.orange;
+  if (type.includes('随堂') || type.includes('测验')) return URGENT_BADGE_STYLE.amber;
+  if (type.includes('问卷') || type.includes('签到')) return URGENT_BADGE_STYLE.green;
+  return URGENT_BADGE_STYLE.blue;
+};
+
+function LiveUrgentClock({ deadlineMs }) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const secLeft = Math.max(0, Math.floor((deadlineMs - nowMs) / 1000));
+  const hms = formatClockHMS(secLeft);
+  return (
+    <span
+      id="nearest-urgent-clock"
+      className="font-mono text-[12px] font-semibold tabular-nums text-red-600 dark:text-red-400"
+    >
+      最近 {hms.hm}:{hms.s}
+    </span>
+  );
+}
 
 const getProgressBarColor = (pct, isEmpty) => {
   if (isEmpty) return 'bg-slate-300 dark:bg-neutral-600';
@@ -64,9 +98,15 @@ export default function RightRail({
     }
   };
 
-  const nearest = urgentTasks[0];
-  const nearestTimes = nearest ? getTaskDisplayTimes(nearest, nowTick) : null;
-  const nearestHMS = nearestTimes && Number.isFinite(nearestTimes.secLeft) ? formatClockHMS(nearestTimes.secLeft) : null;
+  const nearestWithDeadline = useMemo(() => {
+    for (const t of urgentTasks) {
+      const times = getTaskDisplayTimes(t, nowTick);
+      if (Number.isFinite(times.deadlineMs) && times.secLeft > 0) {
+        return times.deadlineMs;
+      }
+    }
+    return NaN;
+  }, [nowTick, urgentTasks]);
 
   const visibleCourses = useMemo(() => {
     if (!onlyInProgress) return progressList;
@@ -92,18 +132,13 @@ export default function RightRail({
             <Bell className="h-4 w-4 text-slate-500 dark:text-neutral-400" />
             <span className="text-[13.5px] font-semibold">24h 紧急焦点 ({urgentTasks.length})</span>
           </div>
-          {nearestHMS ? (
-            <span
-              id="nearest-urgent-clock"
-              className="font-mono text-[12px] font-semibold tabular-nums text-red-500 dark:text-red-400"
-            >
-              最近 {nearestHMS.hm}:{nearestHMS.s}
-            </span>
+          {Number.isFinite(nearestWithDeadline) ? (
+            <LiveUrgentClock deadlineMs={nearestWithDeadline} />
           ) : (
             <button
               type="button"
               onClick={() => onOpenDetailView('todo')}
-              className="text-[12px] text-slate-500 hover:text-slate-800 dark:text-neutral-400 dark:hover:text-neutral-200"
+              className="text-[12px] font-medium text-neutral-600 hover:text-neutral-900 dark:text-neutral-300 dark:hover:text-neutral-100"
             >
               全部待办
             </button>
@@ -125,15 +160,15 @@ export default function RightRail({
                   className="flex cursor-pointer items-center justify-between gap-3 py-3 transition hover:opacity-85"
                 >
                   <div className="min-w-0">
-                    <div className="truncate text-[13px] font-medium text-slate-800 dark:text-neutral-100">
+                    <div className="truncate text-[13.5px] font-medium text-neutral-900 dark:text-neutral-100">
                       {t.title}
                     </div>
-                    <div className="mt-0.5 truncate font-mono text-[11.5px] tabular-nums text-slate-400 dark:text-neutral-400">
+                    <div className="mt-0.5 truncate font-mono text-[12px] tabular-nums text-neutral-600 dark:text-neutral-300">
                       {t.course || t.courseName} · {times.absoluteText ? `${times.absoluteText} · ` : ''}
                       {times.relativeText}
                     </div>
                   </div>
-                  <span className="shrink-0 rounded-md border border-red-200 bg-red-50 px-2 py-0.5 text-[11.5px] font-medium text-red-600 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-400">
+                  <span className={`shrink-0 rounded-md border px-2 py-0.5 text-[11.5px] font-medium ${getUrgentBadgeTone(t.type)}`}>
                     {t.type || '任务'}
                   </span>
                 </div>
@@ -254,13 +289,13 @@ export default function RightRail({
                   }`}
                 >
                   <div className="mb-1.5 flex items-center justify-between gap-2 text-[12.5px]">
-                    <span className="truncate font-medium text-slate-800 dark:text-neutral-200">{c.courseName}</span>
+                    <span className="truncate font-medium text-neutral-800 dark:text-neutral-200">{c.courseName}</span>
                     <span className="shrink-0 font-mono tabular-nums">
                       <span className="font-semibold text-blue-600 dark:text-blue-400">
                         {isEmpty ? '无任务点' : `${pct}%`}
                       </span>
                       {!isEmpty && (
-                        <span className="text-slate-400 dark:text-neutral-500">
+                        <span className="text-neutral-500 dark:text-neutral-400">
                           {' '}
                           · {done}/{total}
                         </span>
