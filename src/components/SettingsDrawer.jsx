@@ -42,7 +42,7 @@ function Toggle({ checked, onChange }) {
       aria-checked={checked}
       onClick={() => onChange(!checked)}
       className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
-        checked ? 'bg-blue-600' : 'bg-slate-200 dark:bg-slate-700'
+        checked ? 'bg-blue-600' : 'bg-slate-200 dark:bg-neutral-700'
       }`}
     >
       <span
@@ -70,6 +70,7 @@ export default function SettingsDrawer({
   setProgressDelay,
   onClearCache,
   reminderDiagnostics,
+  onClearReminderDiagnostics,
   onRequestBrowserNotification,
   allCoursesList,
   loadingAllCourses,
@@ -180,33 +181,33 @@ export default function SettingsDrawer({
   return (
     <Drawer.Portal container={portalContainer || undefined}>
       <Drawer.Overlay className="fixed inset-0 z-40 bg-slate-950/35" />
-      <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[86vh] max-w-[780px] flex-col rounded-t-2xl border border-slate-200 bg-white shadow-2xl outline-none dark:border-slate-700 dark:bg-[#141824]">
-        <div className="mx-auto mt-3 mb-2 h-1.5 w-10 shrink-0 rounded-full bg-slate-300 dark:bg-slate-700" />
+      <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[86vh] max-w-[780px] flex-col rounded-t-2xl border border-slate-200 bg-white shadow-2xl outline-none dark:border-neutral-700 dark:bg-[#1A1A1E]">
+        <div className="mx-auto mt-3 mb-2 h-1.5 w-10 shrink-0 rounded-full bg-slate-300 dark:bg-neutral-700" />
 
-        <div className="flex items-center justify-between border-b border-slate-100 px-6 pb-3 dark:border-slate-800">
+        <div className="flex items-center justify-between border-b border-slate-100 px-6 pb-3 dark:border-neutral-800">
           <div>
-            <Drawer.Title className="flex items-center gap-2 text-[16px] font-semibold text-slate-900 dark:text-slate-100">
+            <Drawer.Title className="flex items-center gap-2 text-[16px] font-semibold text-slate-900 dark:text-neutral-100">
               <Sliders className="h-4 w-4 text-blue-600" />
               <span>工作台设置中心</span>
-              <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[11px] text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[11px] text-slate-500 dark:bg-neutral-800 dark:text-neutral-400">
                 v{APP_VERSION}
               </span>
             </Drawer.Title>
-            <Drawer.Description className="mt-0.5 text-[12px] text-slate-500 dark:text-slate-400">
+            <Drawer.Description className="mt-0.5 text-[12px] text-slate-500 dark:text-neutral-400">
               所有更改实时保存至本地 · 支持跨端 JSON 导入导出
             </Drawer.Description>
           </div>
           <button
             type="button"
             onClick={() => onOpenChange(false)}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-neutral-800"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* 导航 Tab */}
-        <div className="flex flex-wrap gap-1 border-b border-slate-100 px-6 py-2.5 dark:border-slate-800">
+        <div className="flex flex-wrap gap-1 border-b border-slate-100 px-6 py-2.5 dark:border-neutral-800">
           {SECTIONS.map((sec) => {
             const Icon = sec.icon;
             const active = activeSection === sec.key;
@@ -223,7 +224,7 @@ export default function SettingsDrawer({
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-medium transition ${
                   active
                     ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
-                    : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
+                    : 'text-slate-600 hover:bg-slate-100 dark:text-neutral-400 dark:hover:bg-neutral-800'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />
@@ -237,12 +238,12 @@ export default function SettingsDrawer({
         <div className="slim-scroll flex-1 overflow-y-auto px-6 py-4">
           {activeSection === 'general' && (
             <div className="space-y-3">
-              <div className="flex items-center justify-between rounded-xl border border-slate-100 p-3.5 dark:border-slate-800">
+              <div className="flex items-center justify-between rounded-xl border border-slate-100 p-3.5 dark:border-neutral-800">
                 <div>
                   <div className="text-[13px] font-medium">界面外观主题</div>
                   <div className="text-[12px] text-slate-400">自动联动学习通外层主框架深浅色</div>
                 </div>
-                <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-800">
+                <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-neutral-700 dark:bg-neutral-800">
                   {[
                     { k: 'system', l: '跟随系统' },
                     { k: 'light', l: '浅色' },
@@ -254,8 +255,8 @@ export default function SettingsDrawer({
                       onClick={(e) => setThemeModeExplicit(opt.k, e)}
                       className={`rounded-md px-2.5 py-1 text-[12px] transition ${
                         settings.themeMode === opt.k
-                          ? 'bg-white font-medium text-blue-600 shadow-2xs dark:bg-slate-700 dark:text-blue-300'
-                          : 'text-slate-600 dark:text-slate-400'
+                          ? 'bg-white font-medium text-blue-600 shadow-2xs dark:bg-neutral-700 dark:text-blue-300'
+                          : 'text-slate-600 dark:text-neutral-400'
                       }`}
                     >
                       {opt.l}
@@ -264,7 +265,7 @@ export default function SettingsDrawer({
                 </div>
               </div>
 
-              <div className="flex items-center justify-between rounded-xl border border-slate-100 p-3.5 dark:border-slate-800">
+              <div className="flex items-center justify-between rounded-xl border border-slate-100 p-3.5 dark:border-neutral-800">
                 <div>
                   <div className="text-[13px] font-medium">列表紧凑密度</div>
                   <div className="text-[12px] text-slate-400">任务较多时收紧行高，一屏展示更多待办</div>
@@ -272,7 +273,7 @@ export default function SettingsDrawer({
                 <Toggle checked={compactMode} onChange={setCompactMode} />
               </div>
 
-              <div className="flex items-center justify-between rounded-xl border border-slate-100 p-3.5 dark:border-slate-800">
+              <div className="flex items-center justify-between rounded-xl border border-slate-100 p-3.5 dark:border-neutral-800">
                 <div>
                   <div className="text-[13px] font-medium">作业直达答题页</div>
                   <div className="text-[12px] text-slate-400">点击作业时自动解析 workEnc 直接跳转作答/查看页</div>
@@ -283,7 +284,7 @@ export default function SettingsDrawer({
                 />
               </div>
 
-              <div className="flex items-center justify-between rounded-xl border border-slate-100 p-3.5 dark:border-slate-800">
+              <div className="flex items-center justify-between rounded-xl border border-slate-100 p-3.5 dark:border-neutral-800">
                 <div>
                   <div className="text-[13px] font-medium">考试自动整卷预览</div>
                   <div className="text-[12px] text-slate-400">进入考试答题页时自动点击「整卷预览」展开全部题目</div>
@@ -298,12 +299,12 @@ export default function SettingsDrawer({
 
           {activeSection === 'display' && (
             <div className="space-y-3.5">
-              <div className="flex items-center justify-between rounded-xl border border-slate-100 p-3.5 dark:border-slate-800">
+              <div className="flex items-center justify-between rounded-xl border border-slate-100 p-3.5 dark:border-neutral-800">
                 <div>
                   <div className="text-[13px] font-medium">默认任务筛选</div>
                   <div className="text-[12px] text-slate-400">作业/考试/课程任务 Tab 默认展示范围</div>
                 </div>
-                <div className="flex gap-1 rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-800">
+                <div className="flex gap-1 rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-neutral-700 dark:bg-neutral-800">
                   {[
                     { k: 'pending', l: '仅未完成' },
                     { k: 'all', l: '显示全部' }
@@ -314,7 +315,7 @@ export default function SettingsDrawer({
                       onClick={() => updateSetting('defaultTaskFilter', opt.k)}
                       className={`rounded-md px-2.5 py-1 text-[12px] ${
                         settings.defaultTaskFilter === opt.k
-                          ? 'bg-white font-medium text-blue-600 shadow-2xs dark:bg-slate-700 dark:text-blue-300'
+                          ? 'bg-white font-medium text-blue-600 shadow-2xs dark:bg-neutral-700 dark:text-blue-300'
                           : 'text-slate-500'
                       }`}
                     >
@@ -324,12 +325,12 @@ export default function SettingsDrawer({
                 </div>
               </div>
 
-              <div className="flex items-center justify-between rounded-xl border border-slate-100 p-3.5 dark:border-slate-800">
+              <div className="flex items-center justify-between rounded-xl border border-slate-100 p-3.5 dark:border-neutral-800">
                 <div>
                   <div className="text-[13px] font-medium">Tab 徽标计数口径</div>
                   <div className="text-[12px] text-slate-400">控制首页标签页旁的数字显示未完成数或总任务数</div>
                 </div>
-                <div className="flex gap-1 rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-800">
+                <div className="flex gap-1 rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-neutral-700 dark:bg-neutral-800">
                   {[
                     { k: 'pending', l: '未完成' },
                     { k: 'all', l: '全部' }
@@ -340,7 +341,7 @@ export default function SettingsDrawer({
                       onClick={() => updateSetting('tabBadgeCountMode', opt.k)}
                       className={`rounded-md px-2.5 py-1 text-[12px] ${
                         settings.tabBadgeCountMode === opt.k
-                          ? 'bg-white font-medium text-blue-600 shadow-2xs dark:bg-slate-700 dark:text-blue-300'
+                          ? 'bg-white font-medium text-blue-600 shadow-2xs dark:bg-neutral-700 dark:text-blue-300'
                           : 'text-slate-500'
                       }`}
                     >
@@ -351,7 +352,7 @@ export default function SettingsDrawer({
               </div>
 
               {/* 其他任务配置 */}
-              <div className="rounded-xl border border-slate-100 p-3.5 dark:border-slate-800">
+              <div className="rounded-xl border border-slate-100 p-3.5 dark:border-neutral-800">
                 <div className="flex items-center justify-between">
                   <div>
                     <div className="text-[13px] font-medium">显示全部「其他任务」</div>
@@ -363,7 +364,7 @@ export default function SettingsDrawer({
                   />
                 </div>
                 {!settings.showOtherTasks && (
-                  <div className="mt-3 flex flex-wrap gap-1.5 border-t border-slate-100 pt-3 dark:border-slate-800">
+                  <div className="mt-3 flex flex-wrap gap-1.5 border-t border-slate-100 pt-3 dark:border-neutral-800">
                     {OTHER_TASK_TYPES.map((type) => {
                       const active = (settings.otherTaskTypes || []).includes(type);
                       return (
@@ -378,7 +379,7 @@ export default function SettingsDrawer({
                           className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11.5px] transition ${
                             active
                               ? 'border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
-                              : 'border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-400'
+                              : 'border-slate-200 text-slate-600 dark:border-neutral-700 dark:text-neutral-400'
                           }`}
                         >
                           {active && <Check className="h-3 w-3" />}
@@ -391,7 +392,7 @@ export default function SettingsDrawer({
               </div>
 
               {/* 临近提醒 */}
-              <div className="rounded-xl border border-slate-100 p-3.5 dark:border-slate-800">
+              <div className="rounded-xl border border-slate-100 p-3.5 dark:border-neutral-800">
                 <div className="flex items-center justify-between">
                   <div>
                     <div className="text-[13px] font-medium">页面内临近截止提醒（12h / 6h / 3h / 30m）</div>
@@ -402,7 +403,7 @@ export default function SettingsDrawer({
                     onChange={(v) => updateSetting('deadlineReminderEnabled', v)}
                   />
                 </div>
-                <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3 dark:border-slate-800">
+                <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3 dark:border-neutral-800">
                   <div>
                     <div className="text-[12.5px] font-medium">浏览器系统桌面通知</div>
                     <div className="text-[11.5px] text-slate-400">需浏览器授予本站通知权限</div>
@@ -413,28 +414,39 @@ export default function SettingsDrawer({
                     className={`rounded-lg px-3 py-1 text-[12px] font-medium ${
                       settings.deadlineBrowserNotificationEnabled
                         ? 'bg-emerald-600 text-white'
-                        : 'border border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                        : 'border border-slate-200 bg-slate-50 text-slate-700 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200'
                     }`}
                   >
                     {settings.deadlineBrowserNotificationEnabled ? '已开启（点击检查）' : '申请开启通知'}
                   </button>
                 </div>
 
-                <div className="mt-3 border-t border-slate-100 pt-2.5 dark:border-slate-800">
-                  <button
-                    type="button"
-                    onClick={() => setShowDiagnostics((v) => !v)}
-                    className="text-[11.5px] font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400"
-                  >
-                    {showDiagnostics ? '收起' : '查看'}提醒跳过原因诊断（{reminderDiagnostics.length} 条）
-                  </button>
+                <div className="mt-3 border-t border-slate-100 pt-2.5 dark:border-neutral-800">
+                  <div className="flex items-center justify-between">
+                    <button
+                      type="button"
+                      onClick={() => setShowDiagnostics((v) => !v)}
+                      className="text-[11.5px] font-medium text-slate-500 hover:text-slate-800 dark:text-neutral-400 dark:hover:text-neutral-200"
+                    >
+                      {showDiagnostics ? '收起' : '查看'}提醒跳过原因诊断（{reminderDiagnostics.length} 条）
+                    </button>
+                    {showDiagnostics && reminderDiagnostics.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={onClearReminderDiagnostics}
+                        className="text-[11px] text-slate-400 hover:text-red-500 dark:text-neutral-500"
+                      >
+                        清空记录
+                      </button>
+                    )}
+                  </div>
                   {showDiagnostics && (
-                    <div className="slim-scroll mt-2 max-h-40 space-y-1.5 overflow-y-auto rounded-lg bg-slate-50 p-2.5 text-[11px] dark:bg-slate-900">
+                    <div className="slim-scroll mt-2 max-h-40 space-y-1.5 overflow-y-auto rounded-lg bg-slate-50 p-2.5 text-[11px] dark:bg-neutral-900">
                       {reminderDiagnostics.length === 0 ? (
                         <div className="text-slate-400">暂无跳过诊断记录</div>
                       ) : (
                         reminderDiagnostics.map((d, idx) => (
-                          <div key={`${d.taskKey}-${idx}`} className="flex justify-between gap-2 text-slate-600 dark:text-slate-300">
+                          <div key={`${d.taskKey}-${idx}`} className="flex justify-between gap-2 text-slate-600 dark:text-neutral-300">
                             <span className="truncate font-medium">{d.title}</span>
                             <span className="shrink-0 text-slate-400">{d.reason}</span>
                           </div>
@@ -449,7 +461,7 @@ export default function SettingsDrawer({
 
           {activeSection === 'ignore' && (
             <div className="space-y-4">
-              <div className="flex items-center justify-between rounded-xl border border-slate-100 p-3.5 dark:border-slate-800">
+              <div className="flex items-center justify-between rounded-xl border border-slate-100 p-3.5 dark:border-neutral-800">
                 <div>
                   <div className="text-[13px] font-medium">显示列表行内忽略按钮</div>
                   <div className="text-[12px] text-slate-400">开启后悬停任务行可快速单条忽略</div>
@@ -458,7 +470,7 @@ export default function SettingsDrawer({
               </div>
 
               {/* 按课程忽略（支持 Shift 区间连选） */}
-              <div className="rounded-xl border border-slate-100 p-3.5 dark:border-slate-800">
+              <div className="rounded-xl border border-slate-100 p-3.5 dark:border-neutral-800">
                 <div className="mb-2 flex items-center justify-between">
                   <div>
                     <div className="text-[13px] font-medium">按课程忽略（支持 Shift 区间连选）</div>
@@ -467,7 +479,7 @@ export default function SettingsDrawer({
                   <button
                     type="button"
                     onClick={onLoadCourses}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11.5px] text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11.5px] text-slate-600 hover:bg-slate-50 dark:border-neutral-700 dark:text-neutral-300"
                   >
                     <RefreshCw className={`h-3 w-3 ${loadingAllCourses ? 'animate-spin' : ''}`} />
                     <span>刷新课程</span>
@@ -489,7 +501,7 @@ export default function SettingsDrawer({
                           className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[12.5px] transition ${
                             ignored
                               ? 'bg-amber-50/70 text-amber-800 dark:bg-amber-950/30 dark:text-amber-300'
-                              : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                              : 'hover:bg-slate-50 dark:hover:bg-neutral-800/60'
                           }`}
                         >
                           <span className="truncate">{c.courseName}</span>
@@ -504,7 +516,7 @@ export default function SettingsDrawer({
               </div>
 
               {/* 动态自动忽略规则 */}
-              <div className="rounded-xl border border-slate-100 p-3.5 dark:border-slate-800">
+              <div className="rounded-xl border border-slate-100 p-3.5 dark:border-neutral-800">
                 <div className="text-[13px] font-medium">动态自动忽略已完成或已过期内容</div>
                 <div className="mt-2.5 grid grid-cols-2 gap-2">
                   {[
@@ -515,7 +527,7 @@ export default function SettingsDrawer({
                   ].map((rule) => (
                     <label
                       key={rule.k}
-                      className="flex cursor-pointer items-center justify-between rounded-lg border border-slate-100 px-3 py-2 text-[12px] dark:border-slate-800"
+                      className="flex cursor-pointer items-center justify-between rounded-lg border border-slate-100 px-3 py-2 text-[12px] dark:border-neutral-800"
                     >
                       <span>{rule.l}</span>
                       <Toggle
@@ -530,16 +542,28 @@ export default function SettingsDrawer({
                     </label>
                   ))}
                 </div>
-                <div className="mt-2.5 text-[11.5px] text-slate-500 dark:text-slate-400">
+                <div className="mt-2.5 text-[11.5px] text-slate-500 dark:text-neutral-400">
                   当前规则命中预览：共 <span className="font-mono font-semibold">{dynamicPreviewItems.length}</span> 项将被自动隐藏
                 </div>
+                {dynamicPreviewItems.length > 0 && (
+                  <div className="slim-scroll mt-2 max-h-36 space-y-1 overflow-y-auto rounded-lg bg-slate-50 p-2 dark:bg-neutral-900">
+                    {dynamicPreviewItems.map((item, idx) => (
+                      <div key={idx} className="flex items-center justify-between gap-2 text-[11.5px]">
+                        <span className="truncate text-slate-700 dark:text-neutral-300">{item.title}</span>
+                        <span className="shrink-0 rounded bg-slate-200/70 px-1.5 py-0.2 text-[10.5px] text-slate-500 dark:bg-neutral-800 dark:text-neutral-400">
+                          {item._sec}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           )}
 
           {activeSection === 'sync' && (
             <div className="space-y-3.5">
-              <div className="flex items-center justify-between rounded-xl border border-slate-100 p-3.5 dark:border-slate-800">
+              <div className="flex items-center justify-between rounded-xl border border-slate-100 p-3.5 dark:border-neutral-800">
                 <div>
                   <div className="text-[13px] font-medium">切回标签页轻量刷新（2 分钟防抖）</div>
                   <div className="text-[12px] text-slate-400">仅同步作业与考试，不触发课程任务重接口</div>
@@ -550,7 +574,7 @@ export default function SettingsDrawer({
                 />
               </div>
 
-              <div className="rounded-xl border border-slate-100 p-3.5 dark:border-slate-800">
+              <div className="rounded-xl border border-slate-100 p-3.5 dark:border-neutral-800">
                 <div className="flex items-center justify-between">
                   <div>
                     <div className="text-[13px] font-medium">每日定时自动同步</div>
@@ -561,7 +585,7 @@ export default function SettingsDrawer({
                     onChange={(v) => updateSetting('scheduledSyncEnabled', v)}
                   />
                 </div>
-                <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-3 dark:border-slate-800">
+                <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-3 dark:border-neutral-800">
                   {Array.from(new Set([...PRESET_SYNC_TIMES, ...(settings.scheduledSyncTimes || [])]))
                     .sort()
                     .map((t) => {
@@ -574,7 +598,7 @@ export default function SettingsDrawer({
                           className={`rounded-full border px-2.5 py-0.5 font-mono text-[11.5px] transition ${
                             active
                               ? 'border-blue-300 bg-blue-50 font-medium text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
-                              : 'border-slate-200 text-slate-500 dark:border-slate-700 dark:text-slate-400'
+                              : 'border-slate-200 text-slate-500 dark:border-neutral-700 dark:text-neutral-400'
                           }`}
                         >
                           {t}
@@ -587,12 +611,12 @@ export default function SettingsDrawer({
                       value={customTimeInput}
                       onChange={(e) => setCustomTimeInput(e.target.value)}
                       placeholder="14:30"
-                      className="h-6 w-16 rounded border border-slate-200 px-1.5 font-mono text-[11.5px] dark:border-slate-700 dark:bg-slate-900"
+                      className="h-6 w-16 rounded border border-slate-200 px-1.5 font-mono text-[11.5px] dark:border-neutral-700 dark:bg-neutral-900"
                     />
                     <button
                       type="button"
                       onClick={handleAddSyncTime}
-                      className="rounded bg-slate-100 px-2 py-0.5 text-[11.5px] hover:bg-slate-200 dark:bg-slate-800"
+                      className="rounded bg-slate-100 px-2 py-0.5 text-[11.5px] hover:bg-slate-200 dark:bg-neutral-800"
                     >
                       添加
                     </button>
@@ -601,7 +625,7 @@ export default function SettingsDrawer({
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="flex items-center justify-between rounded-xl border border-slate-100 p-3.5 dark:border-slate-800">
+                <div className="flex items-center justify-between rounded-xl border border-slate-100 p-3.5 dark:border-neutral-800">
                   <div>
                     <div className="text-[13px] font-medium">课程进度查询</div>
                     <div className="text-[11.5px] text-slate-400">关闭后不请求统计接口</div>
@@ -609,7 +633,7 @@ export default function SettingsDrawer({
                   <Toggle checked={progressEnabled} onChange={setProgressEnabled} />
                 </div>
 
-                <div className="flex items-center justify-between rounded-xl border border-slate-100 p-3.5 dark:border-slate-800">
+                <div className="flex items-center justify-between rounded-xl border border-slate-100 p-3.5 dark:border-neutral-800">
                   <div>
                     <div className="text-[13px] font-medium">单课请求间隔 (ms)</div>
                     <div className="text-[11.5px] text-slate-400">300–10000ms 防风控</div>
@@ -621,12 +645,12 @@ export default function SettingsDrawer({
                     step={100}
                     value={progressDelay}
                     onChange={(e) => setProgressDelay(e.target.value)}
-                    className="h-8 w-20 rounded-lg border border-slate-200 px-2 text-right font-mono text-[12px] dark:border-slate-700 dark:bg-slate-900"
+                    className="h-8 w-20 rounded-lg border border-slate-200 px-2 text-right font-mono text-[12px] dark:border-neutral-700 dark:bg-neutral-900"
                   />
                 </div>
               </div>
 
-              <div className="flex items-center justify-between rounded-xl border border-slate-100 p-3.5 dark:border-slate-800">
+              <div className="flex items-center justify-between rounded-xl border border-slate-100 p-3.5 dark:border-neutral-800">
                 <div>
                   <div className="text-[13px] font-medium">5 分钟短时缓存</div>
                   <div className="text-[12px] text-slate-400">刷新页面时优先秒开展示近期缓存</div>
@@ -635,7 +659,7 @@ export default function SettingsDrawer({
                   <button
                     type="button"
                     onClick={onClearCache}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11.5px] text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11.5px] text-slate-600 hover:bg-slate-50 dark:border-neutral-700 dark:text-neutral-300"
                   >
                     <Trash2 className="h-3 w-3" />
                     <span>清缓存</span>
@@ -648,7 +672,7 @@ export default function SettingsDrawer({
               </div>
 
               {/* JSON 备份与迁移 */}
-              <div className="rounded-xl border border-slate-100 p-3.5 dark:border-slate-800">
+              <div className="rounded-xl border border-slate-100 p-3.5 dark:border-neutral-800">
                 <div className="mb-2 flex items-center justify-between">
                   <span className="text-[13px] font-medium">配置导出 / 导入（JSON）</span>
                   <button
@@ -664,7 +688,7 @@ export default function SettingsDrawer({
                   readOnly
                   value={exportedJson}
                   rows={3}
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 p-2 font-mono text-[11px] text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                  className="w-full rounded-lg border border-slate-200 bg-slate-50 p-2 font-mono text-[11px] text-slate-600 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300"
                 />
                 <div className="mt-2.5 flex gap-2">
                   <textarea
@@ -672,7 +696,7 @@ export default function SettingsDrawer({
                     onChange={(e) => setImportText(e.target.value)}
                     placeholder="粘贴导出的 JSON 配置到这里..."
                     rows={2}
-                    className="flex-1 rounded-lg border border-slate-200 bg-white p-2 font-mono text-[11px] dark:border-slate-700 dark:bg-slate-900"
+                    className="flex-1 rounded-lg border border-slate-200 bg-white p-2 font-mono text-[11px] dark:border-neutral-700 dark:bg-neutral-900"
                   />
                   <button
                     type="button"
@@ -691,8 +715,8 @@ export default function SettingsDrawer({
             <div className="space-y-4">
               <div className="flex items-center justify-between rounded-xl border border-blue-200/70 bg-blue-50/50 p-4 dark:border-blue-900/60 dark:bg-blue-950/30">
                 <div>
-                  <div className="text-[13.5px] font-semibold text-slate-900 dark:text-slate-100">6 步聚光灯新手引导</div>
-                  <div className="mt-0.5 text-[12px] text-slate-500 dark:text-slate-400">
+                  <div className="text-[13.5px] font-semibold text-slate-900 dark:text-neutral-100">6 步聚光灯新手引导</div>
+                  <div className="mt-0.5 text-[12px] text-slate-500 dark:text-neutral-400">
                     使用模拟数据高亮介绍顶栏、KPI、工作台、紧急焦点与课程进度
                   </div>
                 </div>
@@ -709,9 +733,9 @@ export default function SettingsDrawer({
                 </button>
               </div>
 
-              <div className="rounded-xl border border-slate-100 p-4 dark:border-slate-800">
+              <div className="rounded-xl border border-slate-100 p-4 dark:border-neutral-800">
                 <div className="mb-2 text-[13px] font-semibold">快捷键速览</div>
-                <div className="grid grid-cols-2 gap-2 text-[12px] text-slate-600 dark:text-slate-300">
+                <div className="grid grid-cols-2 gap-2 text-[12px] text-slate-600 dark:text-neutral-300">
                   <div><kbd className="rounded border px-1.5 py-0.5 font-mono text-[11px]">Ctrl/Cmd + K</kbd> 全局检索</div>
                   <div><kbd className="rounded border px-1.5 py-0.5 font-mono text-[11px]">↑ / ↓</kbd> 移动列表选中项</div>
                   <div><kbd className="rounded border px-1.5 py-0.5 font-mono text-[11px]">Enter</kbd> / 双击 直达任务</div>
@@ -719,8 +743,8 @@ export default function SettingsDrawer({
                 </div>
               </div>
 
-              <div className="space-y-2 rounded-xl border border-slate-100 p-4 text-[12px] text-slate-600 dark:border-slate-800 dark:text-slate-300">
-                <div className="text-[13px] font-semibold text-slate-900 dark:text-slate-100">常见问题 Q&A</div>
+              <div className="space-y-2 rounded-xl border border-slate-100 p-4 text-[12px] text-slate-600 dark:border-neutral-800 dark:text-neutral-300">
+                <div className="text-[13px] font-semibold text-slate-900 dark:text-neutral-100">常见问题 Q&A</div>
                 <p><strong>1. 本地打勾标记会影响学习通吗？</strong> 不会，仅用于个人本地待办整理，支持随时撤销。</p>
                 <p><strong>2. 为什么部分讨论/问卷提示弹窗被拦截？</strong> 请在浏览器地址栏右侧允许当前站点的弹出式窗口。</p>
                 <p><strong>3. 出现「读取不完整」怎么办？</strong> 脚本已自动降速并保留旧数据，点击「重试读取」或忽略已结课课程即可。</p>

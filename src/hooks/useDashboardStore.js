@@ -779,6 +779,7 @@ export function useDashboardStore({ initialView = 'dashboard' } = {}) {
     reminderAlerts,
     reminderBannerAlerts,
     reminderDiagnostics,
+    clearReminderDiagnostics: () => setReminderDiagnostics([]),
     showReminderDialog,
     setShowReminderDialog,
     acknowledgeReminders: () => {

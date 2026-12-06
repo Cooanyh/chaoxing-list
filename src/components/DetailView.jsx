@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Ban,
@@ -11,6 +11,7 @@ import {
   Search,
   Sparkles
 } from 'lucide-react';
+import CourseProgressHoverPopover from './CourseProgressHoverPopover.jsx';
 import { URL_EXAM, URL_HOMEWORK } from '../core/constants.js';
 import {
   compareCourseProgress,
@@ -60,6 +61,31 @@ export default function DetailView({
   const [selectedKeys, setSelectedKeys] = useState(() => new Set());
   const [showIgnoredPanel, setShowIgnoredPanel] = useState(false);
   const [restoreSelectedKeys, setRestoreSelectedKeys] = useState(() => new Set());
+  const [hoveredCourse, setHoveredCourse] = useState(null);
+  const [hoveredRect, setHoveredRect] = useState(null);
+  const hoverCloseTimerRef = useRef(null);
+
+  const openHoverPopover = (course, el) => {
+    if (hoverCloseTimerRef.current) {
+      clearTimeout(hoverCloseTimerRef.current);
+      hoverCloseTimerRef.current = null;
+    }
+    setHoveredCourse(course);
+    setHoveredRect(el.getBoundingClientRect());
+  };
+  const scheduleClosePopover = () => {
+    if (hoverCloseTimerRef.current) clearTimeout(hoverCloseTimerRef.current);
+    hoverCloseTimerRef.current = setTimeout(() => {
+      setHoveredCourse(null);
+      setHoveredRect(null);
+    }, 140);
+  };
+  const cancelClosePopover = () => {
+    if (hoverCloseTimerRef.current) {
+      clearTimeout(hoverCloseTimerRef.current);
+      hoverCloseTimerRef.current = null;
+    }
+  };
 
   const ignoredEntries = useMemo(() => {
     void ignoredVersion;
@@ -182,20 +208,20 @@ export default function DetailView({
   return (
     <div className="flex flex-col gap-4">
       {/* 详情页顶部栏 */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-white px-4 py-3 shadow-xs dark:border-slate-800 dark:bg-[#121621]">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-white px-4 py-3 shadow-xs dark:border-neutral-800 dark:bg-[#18181B]">
         <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[12.5px] font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[12.5px] font-medium text-slate-700 hover:bg-slate-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>返回仪表盘</span>
           </button>
-          <h2 className="text-[15px] font-semibold text-slate-900 dark:text-slate-100">
+          <h2 className="text-[15px] font-semibold text-slate-900 dark:text-neutral-100">
             {VIEW_TITLES[viewType] || '全部列表'}
           </h2>
-          <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[11.5px] tabular-nums text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+          <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[11.5px] tabular-nums text-slate-600 dark:bg-neutral-800 dark:text-neutral-300">
             {filteredAndSorted.length} 项
           </span>
           {((viewType === 'progress' && progressFromCache) || (viewType === 'activities' && activitiesFromCache)) && (
@@ -217,7 +243,7 @@ export default function DetailView({
                 className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[12px] font-medium transition ${
                   progressEnabled
                     ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
-                    : 'border-slate-200 bg-slate-50 text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'
+                    : 'border-slate-200 bg-slate-50 text-slate-500 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-400'
                 }`}
               >
                 <Power className="h-3 w-3" />
@@ -226,7 +252,7 @@ export default function DetailView({
               <button
                 type="button"
                 onClick={onOpenSyncSettings}
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-mono text-[11.5px] text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-mono text-[11.5px] text-slate-600 hover:bg-slate-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
               >
                 间隔 {progressDelay}ms
               </button>
@@ -248,7 +274,7 @@ export default function DetailView({
               href={viewType === 'homework' ? URL_HOMEWORK : URL_EXAM}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[12px] text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[12px] text-slate-600 hover:bg-slate-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
             >
               <span>在原始页面打开</span>
               <ExternalLink className="h-3 w-3" />
@@ -261,7 +287,7 @@ export default function DetailView({
             className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[12px] font-medium transition ${
               showIgnoredPanel
                 ? 'border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
-                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
             }`}
           >
             <Ban className="h-3 w-3" />
@@ -278,7 +304,7 @@ export default function DetailView({
               className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[12px] font-medium transition ${
                 multiSelectMode
                   ? 'border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
-                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
               }`}
             >
               <Layers className="h-3 w-3" />
@@ -289,7 +315,7 @@ export default function DetailView({
           <button
             type="button"
             onClick={() => onRefresh(viewType)}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loadingState[viewType] ? 'animate-spin text-blue-600' : ''}`} />
           </button>
@@ -298,7 +324,7 @@ export default function DetailView({
 
       {/* 已忽略内容管理面板 */}
       {showIgnoredPanel ? (
-        <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-[#121621]">
+        <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-xs dark:border-neutral-800 dark:bg-[#18181B]">
           <div className="mb-3 flex items-center justify-between">
             <h3 className="text-[13.5px] font-semibold">已忽略内容管理 ({ignoredEntries.length})</h3>
             {restoreSelectedKeys.size > 0 && (
@@ -318,7 +344,7 @@ export default function DetailView({
           {ignoredEntries.length === 0 ? (
             <div className="py-10 text-center text-[13px] text-slate-400">当前板块暂无已忽略内容</div>
           ) : (
-            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            <div className="divide-y divide-slate-100 dark:divide-neutral-800">
               {ignoredEntries.map((entry) => {
                 const checked = restoreSelectedKeys.has(entry.key);
                 return (
@@ -338,7 +364,7 @@ export default function DetailView({
                         className="h-4 w-4 rounded border-slate-300 text-blue-600"
                       />
                       <div className="min-w-0">
-                        <div className="truncate text-[13px] font-medium text-slate-800 dark:text-slate-100">
+                        <div className="truncate text-[13px] font-medium text-slate-800 dark:text-neutral-100">
                           {entry.title}
                         </div>
                         <div className="text-[11.5px] text-slate-400">
@@ -350,7 +376,7 @@ export default function DetailView({
                     <button
                       type="button"
                       onClick={() => onRestoreIgnored([entry.key])}
-                      className="shrink-0 rounded-md border border-slate-200 px-2.5 py-1 text-[11.5px] text-blue-600 hover:bg-blue-50 dark:border-slate-700 dark:text-blue-400"
+                      className="shrink-0 rounded-md border border-slate-200 px-2.5 py-1 text-[11.5px] text-blue-600 hover:bg-blue-50 dark:border-neutral-700 dark:text-blue-400"
                     >
                       撤销忽略
                     </button>
@@ -363,7 +389,7 @@ export default function DetailView({
       ) : (
         <>
           {/* 过滤与排序工具栏 */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-white px-4 py-2.5 shadow-xs dark:border-slate-800 dark:bg-[#121621]">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-white px-4 py-2.5 shadow-xs dark:border-neutral-800 dark:bg-[#18181B]">
             <div className="flex flex-wrap items-center gap-2">
               {filterChips.map((chip) => (
                 <button
@@ -373,7 +399,7 @@ export default function DetailView({
                   className={`rounded-lg px-2.5 py-1 text-[12px] font-medium transition ${
                     filterMode === chip.key
                       ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
-                      : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
+                      : 'text-slate-600 hover:bg-slate-100 dark:text-neutral-400 dark:hover:bg-neutral-800'
                   }`}
                 >
                   {chip.label}
@@ -389,14 +415,14 @@ export default function DetailView({
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="搜索当前列表..."
-                  className="h-8 w-48 rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-3 text-[12px] text-slate-800 outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  className="h-8 w-48 rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-3 text-[12px] text-slate-800 outline-none focus:border-blue-500 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
                 />
               </div>
 
               <select
                 value={sortType}
                 onChange={(e) => setSortType(e.target.value)}
-                className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-[12px] text-slate-700 outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-[12px] text-slate-700 outline-none dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200"
               >
                 <option value="urgent">紧急优先</option>
                 <option value="time-asc">剩余时间升序</option>
@@ -421,11 +447,13 @@ export default function DetailView({
                 return (
                   <div
                     key={`${c.courseId}_${c.clazzId}`}
+                    onMouseEnter={(e) => openHoverPopover(c, e.currentTarget)}
+                    onMouseLeave={scheduleClosePopover}
                     onClick={() => multiSelectMode && toggleSelect(key)}
-                    className={`rounded-xl border bg-white p-4 shadow-xs transition dark:bg-[#121621] ${
+                    className={`rounded-xl border bg-white p-4 shadow-xs transition dark:bg-[#18181B] ${
                       selected
                         ? 'border-blue-400 ring-1 ring-blue-300 dark:border-blue-700'
-                        : 'border-slate-200/80 dark:border-slate-800'
+                        : 'border-slate-200/80 dark:border-neutral-800'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -433,14 +461,14 @@ export default function DetailView({
                         {multiSelectMode && (
                           <span
                             className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
-                              selected ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300 dark:border-slate-600'
+                              selected ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300 dark:border-neutral-600'
                             }`}
                           >
                             {selected && <Check className="h-3 w-3" />}
                           </span>
                         )}
                         <div className="min-w-0">
-                          <div className="truncate text-[14px] font-semibold text-slate-900 dark:text-slate-100">
+                          <div className="truncate text-[14px] font-semibold text-slate-900 dark:text-neutral-100">
                             {c.courseName}
                           </div>
                           {c.teacherName && <div className="text-[11.5px] text-slate-400">{c.teacherName}</div>}
@@ -451,14 +479,14 @@ export default function DetailView({
                       </span>
                     </div>
 
-                    <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                    <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-neutral-800">
                       <div
                         className={`h-full rounded-full ${isEmpty ? 'bg-slate-300' : pct >= 100 ? 'bg-emerald-500' : 'bg-[#2563EB]'}`}
                         style={{ width: `${isEmpty ? 0 : pct}%` }}
                       />
                     </div>
 
-                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-slate-500 dark:text-slate-400">
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-slate-500 dark:text-neutral-400">
                       <span className="font-mono tabular-nums">
                         积分 {c.courseScore || '--'} · 排名 {c.ranking || '--'} · 测验 {c.chapterQuiz || '--'}
                       </span>
@@ -479,11 +507,11 @@ export default function DetailView({
               })}
             </div>
           ) : (
-            <div className="overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-xs dark:border-slate-800 dark:bg-[#121621]">
+            <div className="overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-xs dark:border-neutral-800 dark:bg-[#18181B]">
               {filteredAndSorted.length === 0 ? (
                 <div className="py-12 text-center text-[13px] text-slate-400">暂无匹配条目</div>
               ) : (
-                <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                <div className="divide-y divide-slate-100 dark:divide-neutral-800">
                   {filteredAndSorted.map((item) => {
                     const key = getItemKey(item, viewType);
                     const selected = selectedKeys.has(key);
@@ -493,21 +521,21 @@ export default function DetailView({
                         key={key}
                         onClick={() => (multiSelectMode ? toggleSelect(key) : onOpenTask(item, viewType))}
                         className={`flex cursor-pointer items-center justify-between gap-3 px-4 py-3 transition ${
-                          selected ? 'bg-blue-50/50 dark:bg-blue-950/30' : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                          selected ? 'bg-blue-50/50 dark:bg-blue-950/30' : 'hover:bg-slate-50 dark:hover:bg-neutral-800/40'
                         }`}
                       >
                         <div className="flex min-w-0 items-center gap-3">
                           {multiSelectMode && (
                             <span
                               className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
-                                selected ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300 dark:border-slate-600'
+                                selected ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300 dark:border-neutral-600'
                               }`}
                             >
                               {selected && <Check className="h-3 w-3" />}
                             </span>
                           )}
                           <div className="min-w-0">
-                            <div className="truncate text-[13.5px] font-medium text-slate-800 dark:text-slate-100">
+                            <div className="truncate text-[13.5px] font-medium text-slate-800 dark:text-neutral-100">
                               {item.title}
                             </div>
                             <div className="mt-0.5 truncate text-[11.5px] text-slate-400">
@@ -522,10 +550,10 @@ export default function DetailView({
                               {times.absoluteText}
                             </span>
                           )}
-                          <span className="font-mono text-[12px] tabular-nums text-slate-600 dark:text-slate-300">
+                          <span className="font-mono text-[12px] tabular-nums text-slate-600 dark:text-neutral-300">
                             {times.relativeText}
                           </span>
-                          <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                          <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
                             {item.type || '任务'}
                           </span>
                         </div>
@@ -539,8 +567,8 @@ export default function DetailView({
 
           {/* 底部批量操作栏 */}
           {multiSelectMode && selectedKeys.size > 0 && (
-            <div className="fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-4 rounded-full border border-slate-200 bg-white px-5 py-2.5 shadow-xl dark:border-slate-700 dark:bg-[#161B26]">
-              <span className="text-[12.5px] font-medium text-slate-700 dark:text-slate-200">
+            <div className="fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-4 rounded-full border border-slate-200 bg-white px-5 py-2.5 shadow-xl dark:border-neutral-700 dark:bg-[#1A1A1E]">
+              <span className="text-[12.5px] font-medium text-slate-700 dark:text-neutral-200">
                 已选 <span className="font-mono font-semibold text-blue-600">{selectedKeys.size}</span> 项
               </span>
               <button
@@ -552,6 +580,17 @@ export default function DetailView({
               </button>
             </div>
           )}
+
+          <CourseProgressHoverPopover
+            course={hoveredCourse}
+            rect={hoveredRect}
+            homeworkList={homeworkList}
+            examList={examList}
+            activitiesList={activitiesList}
+            onOpenTask={onOpenTask}
+            onMouseEnterPopover={cancelClosePopover}
+            onMouseLeavePopover={scheduleClosePopover}
+          />
         </>
       )}
     </div>

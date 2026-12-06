@@ -87,24 +87,24 @@ export default function OnboardingTour({ active, stepIndex, onStepChange, onFini
       )}
 
       <div
-        className="fixed w-[min(340px,calc(100vw-32px))] rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl dark:border-slate-700 dark:bg-[#141824]"
+        className="fixed w-[min(340px,calc(100vw-32px))] rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl dark:border-neutral-700 dark:bg-[#1A1A1E]"
         style={{ top: cardTop, left: cardLeft }}
       >
         <div className="flex items-center justify-between text-[11.5px] font-mono text-blue-600 dark:text-blue-400">
           <span>新手引导 {stepIndex + 1} / {TOUR_STEPS.length}</span>
-          <button type="button" onClick={onFinish} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
+          <button type="button" onClick={onFinish} className="text-slate-400 hover:text-slate-600 dark:hover:text-neutral-200">
             跳过教程
           </button>
         </div>
-        <h4 className="mt-1.5 text-[14px] font-semibold text-slate-900 dark:text-slate-100">{current.title}</h4>
-        <p className="mt-1 text-[12px] leading-relaxed text-slate-500 dark:text-slate-400">{current.desc}</p>
+        <h4 className="mt-1.5 text-[14px] font-semibold text-slate-900 dark:text-neutral-100">{current.title}</h4>
+        <p className="mt-1 text-[12px] leading-relaxed text-slate-500 dark:text-neutral-400">{current.desc}</p>
 
         <div className="mt-3.5 flex items-center justify-between">
           <button
             type="button"
             disabled={stepIndex === 0}
             onClick={() => onStepChange(Math.max(0, stepIndex - 1))}
-            className="rounded-lg border border-slate-200 px-3 py-1 text-[12px] text-slate-600 disabled:opacity-40 dark:border-slate-700 dark:text-slate-300"
+            className="rounded-lg border border-slate-200 px-3 py-1 text-[12px] text-slate-600 disabled:opacity-40 dark:border-neutral-700 dark:text-neutral-300"
           >
             上一步
           </button>

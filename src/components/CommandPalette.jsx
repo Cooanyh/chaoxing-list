@@ -25,18 +25,18 @@ export default function CommandPalette({
       onClick={() => onOpenChange(false)}
     >
       <div
-        className="w-[min(560px,calc(100vw-32px))] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-[#141824]"
+        className="w-[min(560px,calc(100vw-32px))] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl dark:border-neutral-700 dark:bg-[#1A1A1E]"
         onClick={(e) => e.stopPropagation()}
       >
         <Command label="全局检索">
-          <div className="flex items-center gap-2.5 border-b border-slate-100 px-4 py-3 dark:border-slate-800">
+          <div className="flex items-center gap-2.5 border-b border-slate-100 px-4 py-3 dark:border-neutral-800">
             <Search className="h-4 w-4 text-slate-400" />
             <Command.Input
               autoFocus
               placeholder="输入任务、课程名或快捷命令（如“深色”“刷新”）..."
-              className="w-full bg-transparent text-[13.5px] text-slate-800 outline-none placeholder:text-slate-400 dark:text-slate-100"
+              className="w-full bg-transparent text-[13.5px] text-slate-800 outline-none placeholder:text-slate-400 dark:text-neutral-100"
             />
-            <kbd className="rounded border border-slate-200 px-1.5 py-0.5 font-mono text-[10.5px] text-slate-400 dark:border-slate-700">
+            <kbd className="rounded border border-slate-200 px-1.5 py-0.5 font-mono text-[10.5px] text-slate-400 dark:border-neutral-700">
               ESC
             </kbd>
           </div>
@@ -55,13 +55,13 @@ export default function CommandPalette({
                     onOpenChange(false);
                     onSelectTask(t);
                   }}
-                  className="flex cursor-pointer items-center justify-between gap-3 rounded-lg px-3 py-2 text-[13px] text-slate-800 aria-selected:bg-blue-50 aria-selected:text-blue-700 dark:text-slate-200 dark:aria-selected:bg-blue-950/60 dark:aria-selected:text-blue-300"
+                  className="flex cursor-pointer items-center justify-between gap-3 rounded-lg px-3 py-2 text-[13px] text-slate-800 aria-selected:bg-blue-50 aria-selected:text-blue-700 dark:text-neutral-200 dark:aria-selected:bg-blue-950/60 dark:aria-selected:text-blue-300"
                 >
                   <div className="min-w-0">
                     <div className="truncate font-medium">{t.title}</div>
                     <div className="truncate text-[11.5px] text-slate-400">{t.course || t.courseName}</div>
                   </div>
-                  <span className="shrink-0 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[11px] dark:border-slate-700 dark:bg-slate-800">
+                  <span className="shrink-0 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[11px] dark:border-neutral-700 dark:bg-neutral-800">
                     {t.type || '任务'}
                   </span>
                 </Command.Item>
@@ -78,7 +78,7 @@ export default function CommandPalette({
                       onOpenChange(false);
                       onSelectCourse(c.courseName);
                     }}
-                    className="flex cursor-pointer items-center justify-between rounded-lg px-3 py-2 text-[13px] text-slate-700 aria-selected:bg-slate-100 dark:text-slate-200 dark:aria-selected:bg-slate-800"
+                    className="flex cursor-pointer items-center justify-between rounded-lg px-3 py-2 text-[13px] text-slate-700 aria-selected:bg-slate-100 dark:text-neutral-200 dark:aria-selected:bg-slate-800"
                   >
                     <span className="truncate">{c.courseName}</span>
                     <span className="font-mono text-[11.5px] tabular-nums text-slate-400">
@@ -96,7 +96,7 @@ export default function CommandPalette({
                   onOpenChange(false);
                   onCycleTheme();
                 }}
-                className="cursor-pointer rounded-lg px-3 py-2 text-[13px] text-slate-700 aria-selected:bg-slate-100 dark:text-slate-200 dark:aria-selected:bg-slate-800"
+                className="cursor-pointer rounded-lg px-3 py-2 text-[13px] text-slate-700 aria-selected:bg-slate-100 dark:text-neutral-200 dark:aria-selected:bg-slate-800"
               >
                 切换深浅色模式
               </Command.Item>
@@ -106,7 +106,7 @@ export default function CommandPalette({
                   onOpenChange(false);
                   onLightRefresh();
                 }}
-                className="cursor-pointer rounded-lg px-3 py-2 text-[13px] text-slate-700 aria-selected:bg-slate-100 dark:text-slate-200 dark:aria-selected:bg-slate-800"
+                className="cursor-pointer rounded-lg px-3 py-2 text-[13px] text-slate-700 aria-selected:bg-slate-100 dark:text-neutral-200 dark:aria-selected:bg-slate-800"
               >
                 执行轻量刷新
               </Command.Item>
@@ -116,7 +116,7 @@ export default function CommandPalette({
                   onOpenChange(false);
                   onOpenSettings();
                 }}
-                className="cursor-pointer rounded-lg px-3 py-2 text-[13px] text-slate-700 aria-selected:bg-slate-100 dark:text-slate-200 dark:aria-selected:bg-slate-800"
+                className="cursor-pointer rounded-lg px-3 py-2 text-[13px] text-slate-700 aria-selected:bg-slate-100 dark:text-neutral-200 dark:aria-selected:bg-slate-800"
               >
                 打开设置中心
               </Command.Item>
@@ -126,7 +126,7 @@ export default function CommandPalette({
                   onOpenChange(false);
                   onStartTour();
                 }}
-                className="cursor-pointer rounded-lg px-3 py-2 text-[13px] text-slate-700 aria-selected:bg-slate-100 dark:text-slate-200 dark:aria-selected:bg-slate-800"
+                className="cursor-pointer rounded-lg px-3 py-2 text-[13px] text-slate-700 aria-selected:bg-slate-100 dark:text-neutral-200 dark:aria-selected:bg-slate-800"
               >
                 重看 6 步新手引导
               </Command.Item>

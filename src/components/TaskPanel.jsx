@@ -32,7 +32,7 @@ const DOT_STYLE = {
   red: 'bg-red-500',
   blue: 'bg-blue-500',
   green: 'bg-emerald-500',
-  gray: 'bg-slate-300 dark:bg-slate-600'
+  gray: 'bg-slate-300 dark:bg-neutral-600'
 };
 
 const getToneForItem = (item, isUrgent) => {
@@ -189,10 +189,10 @@ export default function TaskPanel({
   return (
     <div
       data-tour-step="3"
-      className="flex flex-col overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-xs dark:border-slate-800 dark:bg-[#121621]"
+      className="flex flex-col overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-xs dark:border-neutral-800 dark:bg-[#18181B]"
     >
       {/* 头部工具栏 */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3 dark:border-slate-800/80">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3 dark:border-neutral-800/80">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative flex items-center gap-1" role="tablist" aria-label="任务分类">
             {TABS.map((tab) => {
@@ -211,7 +211,7 @@ export default function TaskPanel({
                   className={`relative z-10 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-medium transition-colors ${
                     active
                       ? 'text-blue-700 dark:text-blue-300'
-                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-neutral-400 dark:hover:text-neutral-200'
                   }`}
                 >
                   {active && (
@@ -226,7 +226,7 @@ export default function TaskPanel({
                     className={`rounded-full px-1.5 py-0.2 font-mono text-[11px] tabular-nums ${
                       active
                         ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/70 dark:text-blue-300'
-                        : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                        : 'bg-slate-100 text-slate-500 dark:bg-neutral-800 dark:text-neutral-400'
                     }`}
                   >
                     {tab.count}
@@ -244,7 +244,7 @@ export default function TaskPanel({
                 className={`inline-flex h-7 max-w-[170px] items-center gap-1.5 rounded-lg border px-2.5 text-[12px] transition ${
                   courseFilter
                     ? 'border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
-                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300'
+                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-neutral-700 dark:bg-neutral-800/70 dark:text-neutral-300'
                 }`}
               >
                 <Filter className="h-3 w-3 shrink-0" />
@@ -256,7 +256,7 @@ export default function TaskPanel({
               <Popover.Content
                 align="start"
                 sideOffset={6}
-                className="z-50 w-64 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg dark:border-slate-700 dark:bg-[#161B26]"
+                className="z-50 w-64 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg dark:border-neutral-700 dark:bg-[#1A1A1E]"
               >
                 <button
                   type="button"
@@ -264,12 +264,12 @@ export default function TaskPanel({
                     setCourseFilter(null);
                     setCoursePopoverOpen(false);
                   }}
-                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[12px] text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[12px] text-slate-700 hover:bg-slate-100 dark:text-neutral-200 dark:hover:bg-neutral-800"
                 >
                   <span>全部课程 ({allCourseNames.length})</span>
                   {!courseFilter && <Check className="h-3.5 w-3.5 text-blue-600" />}
                 </button>
-                <div className="my-1 h-px bg-slate-100 dark:bg-slate-800" />
+                <div className="my-1 h-px bg-slate-100 dark:bg-neutral-800" />
                 <div className="slim-scroll max-h-60 overflow-y-auto">
                   {allCourseNames.map((name) => (
                     <button
@@ -279,7 +279,7 @@ export default function TaskPanel({
                         setCourseFilter(name);
                         setCoursePopoverOpen(false);
                       }}
-                      className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                      className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] text-slate-700 hover:bg-slate-100 dark:text-neutral-200 dark:hover:bg-neutral-800"
                     >
                       <span className="truncate">{name}</span>
                       {courseFilter === name && <Check className="h-3.5 w-3.5 shrink-0 text-blue-600" />}
@@ -294,7 +294,7 @@ export default function TaskPanel({
             <button
               type="button"
               onClick={() => setCourseFilter(null)}
-              className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11.5px] text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+              className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11.5px] text-slate-500 hover:bg-slate-100 dark:text-neutral-400 dark:hover:bg-neutral-800"
             >
               <X className="h-3 w-3" />
               <span>清除</span>
@@ -304,7 +304,7 @@ export default function TaskPanel({
 
         <div className="flex items-center gap-1.5">
           {activeTab !== 'all' && (
-            <div className="hidden items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11.5px] sm:flex dark:border-slate-700 dark:bg-slate-800/70">
+            <div className="hidden items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11.5px] sm:flex dark:border-neutral-700 dark:bg-neutral-800/70">
               {[
                 { key: 'pending', label: '未完成' },
                 { key: 'all', label: '全部' },
@@ -316,8 +316,8 @@ export default function TaskPanel({
                   onClick={() => setStatusFilter(s.key)}
                   className={`rounded-md px-2 py-0.5 transition ${
                     statusFilter === s.key
-                      ? 'bg-white font-medium text-slate-800 shadow-2xs dark:bg-slate-700 dark:text-slate-100'
-                      : 'text-slate-500 hover:text-slate-800 dark:text-slate-400'
+                      ? 'bg-white font-medium text-slate-800 shadow-2xs dark:bg-neutral-700 dark:text-neutral-100'
+                      : 'text-slate-500 hover:text-slate-800 dark:text-neutral-400'
                   }`}
                 >
                   {s.label}
@@ -330,7 +330,7 @@ export default function TaskPanel({
             type="button"
             onClick={() => onRefreshTab(activeTab)}
             title="刷新当前列表"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${isRefreshingTab ? 'animate-spin text-blue-600' : ''}`} />
           </button>
@@ -338,7 +338,7 @@ export default function TaskPanel({
           <button
             type="button"
             onClick={() => onOpenDetailView(currentSection)}
-            className="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[12px] font-medium text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+            className="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[12px] font-medium text-slate-600 transition hover:bg-slate-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
           >
             <Maximize2 className="h-3 w-3" />
             <span>全屏</span>
@@ -348,7 +348,7 @@ export default function TaskPanel({
 
       {/* 课程任务二级类型胶囊条 */}
       {activeTab === 'activities' && activitySubTypes.length > 1 && (
-        <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-100 bg-slate-50/60 px-4 py-2 dark:border-slate-800/80 dark:bg-slate-900/40">
+        <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-100 bg-slate-50/60 px-4 py-2 dark:border-neutral-800/80 dark:bg-neutral-900/40">
           {activitySubTypes.map((sub) => {
             const active = activitySubType === sub.label;
             return (
@@ -359,7 +359,7 @@ export default function TaskPanel({
                 className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11.5px] transition ${
                   active
                     ? 'border-blue-300 bg-blue-50 font-medium text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
-                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
                 }`}
               >
                 <span>{sub.label}</span>
@@ -408,7 +408,7 @@ export default function TaskPanel({
                   type="button"
                   data-group-toggle={group.key}
                   onClick={() => toggleGroup(group.key)}
-                  className="sticky top-0 z-10 flex w-full items-center justify-between border-b border-slate-100 bg-slate-50/95 px-4 py-1.5 text-left text-[11.5px] font-medium text-slate-500 hover:text-slate-800 dark:border-slate-800 dark:bg-slate-900/95 dark:text-slate-400 dark:hover:text-slate-200"
+                  className="sticky top-0 z-10 flex w-full items-center justify-between border-b border-slate-100 bg-slate-50/95 px-4 py-1.5 text-left text-[11.5px] font-medium text-slate-500 hover:text-slate-800 dark:border-neutral-800 dark:bg-neutral-900/95 dark:text-neutral-400 dark:hover:text-neutral-200"
                 >
                   <span className="flex items-center gap-1.5">
                     <ChevronDown className={`h-3 w-3 transition-transform ${collapsed ? '-rotate-90' : ''}`} />
@@ -433,12 +433,12 @@ export default function TaskPanel({
                         data-task-id={rowKey}
                         onClick={() => setSelectedId(rowKey)}
                         onDoubleClick={() => onOpenTask(item, currentSection)}
-                        className={`group flex cursor-pointer items-center justify-between gap-3 border-b border-slate-100/90 px-4 transition-colors last:border-b-0 dark:border-slate-800/70 ${
+                        className={`group flex cursor-pointer items-center justify-between gap-3 border-b border-slate-100/90 px-4 transition-colors last:border-b-0 dark:border-neutral-800/70 ${
                           compactMode ? 'py-2' : 'py-3'
                         } ${
                           selected
                             ? 'bg-blue-50/45 dark:bg-blue-950/25'
-                            : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/40'
+                            : 'hover:bg-slate-50/80 dark:hover:bg-neutral-800/40'
                         }`}
                       >
                         <div className="flex min-w-0 items-center gap-2.5">
@@ -451,8 +451,8 @@ export default function TaskPanel({
                             title="仅本地标记已处理，不影响学习通实际提交"
                             className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition ${
                               done
-                                ? 'border-slate-400 bg-slate-400 text-white dark:border-slate-600 dark:bg-slate-600'
-                                : 'border-slate-300 hover:border-blue-500 dark:border-slate-600'
+                                ? 'border-slate-400 bg-slate-400 text-white dark:border-neutral-600 dark:bg-neutral-600'
+                                : 'border-slate-300 hover:border-blue-500 dark:border-neutral-600'
                             }`}
                           >
                             {done ? (
@@ -467,8 +467,8 @@ export default function TaskPanel({
                               title={item.title}
                               className={`truncate text-[13px] font-medium ${
                                 done
-                                  ? 'text-slate-400 line-through dark:text-slate-500'
-                                  : 'text-slate-800 dark:text-slate-100'
+                                  ? 'text-slate-400 line-through dark:text-neutral-500'
+                                  : 'text-slate-800 dark:text-neutral-100'
                               }`}
                             >
                               {item.title}
@@ -476,7 +476,7 @@ export default function TaskPanel({
                             {courseName && (
                               <span
                                 title={courseName}
-                                className="hidden shrink-0 truncate text-[12px] text-slate-400 sm:inline sm:max-w-[190px] dark:text-slate-500"
+                                className="hidden shrink-0 truncate text-[12px] text-slate-400 sm:inline sm:max-w-[190px] dark:text-neutral-500"
                               >
                                 · {courseName}
                               </span>
@@ -492,7 +492,7 @@ export default function TaskPanel({
                           )}
                           <span
                             className={`font-mono text-[12px] tabular-nums ${
-                              isUrgent ? 'font-medium text-red-500 dark:text-red-400' : 'text-slate-500 dark:text-slate-400'
+                              isUrgent ? 'font-medium text-red-500 dark:text-red-400' : 'text-slate-500 dark:text-neutral-400'
                             }`}
                           >
                             {times.relativeText}
@@ -508,7 +508,7 @@ export default function TaskPanel({
                                 e.stopPropagation();
                                 onIgnoreItem([item], currentSection);
                               }}
-                              className="rounded-md p-1 text-slate-400 opacity-0 transition group-hover:opacity-100 hover:bg-slate-100 hover:text-red-500 dark:hover:bg-slate-800"
+                              className="rounded-md p-1 text-slate-400 opacity-0 transition group-hover:opacity-100 hover:bg-slate-100 hover:text-red-500 dark:hover:bg-neutral-800"
                             >
                               <Ban className="h-3.5 w-3.5" />
                             </button>
@@ -520,7 +520,7 @@ export default function TaskPanel({
                               e.stopPropagation();
                               onOpenTask(item, currentSection);
                             }}
-                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11.5px] font-medium text-slate-600 transition hover:border-blue-500 hover:text-blue-600 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-blue-500 dark:hover:text-blue-400"
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11.5px] font-medium text-slate-600 transition hover:border-blue-500 hover:text-blue-600 disabled:opacity-60 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:border-blue-500 dark:hover:text-blue-400"
                           >
                             {isResolving && <Loader2 className="h-3 w-3 animate-spin" />}
                             <span>直达</span>
@@ -535,11 +535,11 @@ export default function TaskPanel({
         )}
 
         {filteredTasks.length > visibleLimit && (
-          <div className="border-t border-slate-100 py-2.5 text-center dark:border-slate-800">
+          <div className="border-t border-slate-100 py-2.5 text-center dark:border-neutral-800">
             <button
               type="button"
               onClick={() => setVisibleLimit((v) => v + 60)}
-              className="rounded-lg border border-slate-200 bg-white px-3.5 py-1 text-[12px] font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+              className="rounded-lg border border-slate-200 bg-white px-3.5 py-1 text-[12px] font-medium text-slate-600 hover:bg-slate-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
             >
               加载更多（剩余 {filteredTasks.length - visibleLimit} 项）
             </button>

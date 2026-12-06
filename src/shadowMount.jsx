@@ -36,7 +36,7 @@ const ensureHostFallbackStyles = (propertiesCss) => {
       }
       html[data-cx-theme="dark"],
       html[data-cx-theme="dark"] body {
-        background-color: #0B0D12 !important;
+        background-color: #0F0F12 !important;
       }
     `;
     document.head.appendChild(resetStyle);

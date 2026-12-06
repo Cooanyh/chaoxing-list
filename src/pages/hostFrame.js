@@ -54,9 +54,9 @@ export const startHostDarkModeSync = () => {
       html[data-cx-theme="dark"],
       html[data-cx-theme="dark"] body {
         color-scheme: dark !important;
-        background: #0b0d12 !important;
+        background: #0F0F12 !important;
         background-image: none !important;
-        color: #f3f4f6 !important;
+        color: #f4f4f5 !important;
       }
       html[data-cx-theme="dark"] .box,
       html[data-cx-theme="dark"] .main,
@@ -76,9 +76,9 @@ export const startHostDarkModeSync = () => {
       html[data-cx-theme="dark"] .rightContent,
       html[data-cx-theme="dark"] .right_content,
       html[data-cx-theme="dark"] .wid100 {
-        background: #0b0d12 !important;
+        background: #0F0F12 !important;
         background-image: none !important;
-        color: #f3f4f6 !important;
+        color: #f4f4f5 !important;
         border-color: rgba(255, 255, 255, 0.08) !important;
       }
       html[data-cx-theme="dark"] .header,
@@ -93,10 +93,10 @@ export const startHostDarkModeSync = () => {
       html[data-cx-theme="dark"] header,
       html[data-cx-theme="dark"] [data-cx-host-header="1"],
       html[data-cx-theme="dark"] [data-cx-host-header="1"] > div {
-        background: #12151c !important;
-        background-color: #12151c !important;
+        background: #18181B !important;
+        background-color: #18181B !important;
         background-image: none !important;
-        color: #f3f4f6 !important;
+        color: #f4f4f5 !important;
         border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
         box-shadow: none !important;
       }
@@ -123,10 +123,10 @@ export const startHostDarkModeSync = () => {
       html[data-cx-theme="dark"] .userInfo,
       html[data-cx-theme="dark"] .personal-info,
       html[data-cx-theme="dark"] [data-cx-host-sidebar="1"] {
-        background: #12151c !important;
-        background-color: #12151c !important;
+        background: #18181B !important;
+        background-color: #18181B !important;
         background-image: none !important;
-        color: #d1d5db !important;
+        color: #d4d4d8 !important;
         border-color: rgba(255, 255, 255, 0.08) !important;
         box-shadow: none !important;
       }
@@ -176,19 +176,19 @@ export const startHostDarkModeSync = () => {
         color: #93c5fd !important;
       }
       html[data-cx-theme="dark"] .space_opt a.manageBtn {
-        background: #181c26 !important;
-        color: #e5e7eb !important;
+        background: #202024 !important;
+        color: #e4e4e7 !important;
         border: 1px solid rgba(255, 255, 255, 0.12) !important;
       }
       html[data-cx-theme="dark"] .dropdown-menu,
       html[data-cx-theme="dark"] .user-dropdown,
       html[data-cx-theme="dark"] .pop {
-        background: #171b24 !important;
-        color: #f3f4f6 !important;
+        background: #1A1A1E !important;
+        color: #f4f4f5 !important;
         border-color: rgba(255, 255, 255, 0.12) !important;
       }
       html[data-cx-theme="dark"] iframe {
-        background: #0b0d12 !important;
+        background: #0F0F12 !important;
         border-color: rgba(255, 255, 255, 0.08) !important;
       }
       html[data-cx-theme-switching="1"],

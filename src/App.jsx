@@ -120,11 +120,14 @@ export default function App({ initialView = 'dashboard' }) {
     store.loadingState.progress;
 
   return (
-    <Drawer.Root open={store.settingsOpen} onOpenChange={store.setSettingsOpen} shouldScaleBackground>
-      <div
-        vaul-drawer-wrapper=""
-        className="min-h-screen bg-[#F5F6FA] text-slate-900 transition-colors duration-200 dark:bg-[#0B0D12] dark:text-slate-100"
-      >
+    <Drawer.Root open={store.settingsOpen} onOpenChange={store.setSettingsOpen} shouldScaleBackground={false}>
+      <div className="min-h-screen bg-black">
+        <div
+          vaul-drawer-wrapper=""
+          className={`min-h-screen origin-top bg-[#F5F6FA] text-slate-900 transition-[transform,border-radius,background-color] duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] dark:bg-[#0F0F12] dark:text-neutral-100 ${
+            store.settingsOpen ? 'scale-[0.965] translate-y-2 overflow-hidden rounded-2xl shadow-2xl' : ''
+          }`}
+        >
         <div className="mx-auto flex max-w-[1380px] flex-col gap-4 px-4 py-4 sm:px-6">
           <TopBar
             nowTick={store.nowTick}
@@ -214,6 +217,9 @@ export default function App({ initialView = 'dashboard' }) {
                   nowTick={store.nowTick}
                   urgentTasks={store.urgentTasks}
                   progressList={store.progressList}
+                  homeworkList={store.homeworkList}
+                  examList={store.examList}
+                  activitiesList={store.activitiesList}
                   progressFromCache={store.progressFromCache}
                   loadingProgress={store.loadingState.progress}
                   progressEnabled={store.progressEnabled}
@@ -295,6 +301,7 @@ export default function App({ initialView = 'dashboard' }) {
           setProgressDelay={store.setProgressDelay}
           onClearCache={store.clearCache}
           reminderDiagnostics={store.reminderDiagnostics}
+          onClearReminderDiagnostics={store.clearReminderDiagnostics}
           onRequestBrowserNotification={store.requestBrowserNotification}
           allCoursesList={store.allCoursesList}
           loadingAllCourses={store.loadingAllCourses}
@@ -342,6 +349,7 @@ export default function App({ initialView = 'dashboard' }) {
         />
 
         <Toaster position="bottom-right" theme={store.resolvedTheme} richColors={false} />
+        </div>
       </div>
     </Drawer.Root>
   );

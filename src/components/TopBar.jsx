@@ -34,17 +34,17 @@ export default function TopBar({
   return (
     <header
       data-tour-step="1"
-      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-white px-4 py-2.5 shadow-xs dark:border-slate-800 dark:bg-[#121621]"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-white px-4 py-2.5 shadow-xs dark:border-neutral-800 dark:bg-[#18181B]"
     >
       <div className="flex min-w-0 items-center gap-2.5">
-        <User className="h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400" />
+        <User className="h-4 w-4 shrink-0 text-slate-500 dark:text-neutral-400" />
         <span className="truncate text-[14px] font-semibold tracking-tight">
           {getGreeting(nowTick)}，{userName}
         </span>
         <span className="shrink-0 rounded-full bg-blue-50 px-2 py-0.5 font-mono text-[11px] font-medium text-blue-600 dark:bg-blue-950/60 dark:text-blue-400">
           v{APP_VERSION}
         </span>
-        <span className="hidden shrink-0 text-[12px] text-slate-500 sm:inline dark:text-slate-400">
+        <span className="hidden shrink-0 text-[12px] text-slate-500 sm:inline dark:text-neutral-400">
           {getFormattedDate(nowTick)}
         </span>
       </div>
@@ -53,13 +53,13 @@ export default function TopBar({
         type="button"
         id="btn-cmdk-trigger"
         onClick={onOpenCmdk}
-        className="flex h-9 w-full max-w-[360px] items-center justify-between rounded-lg border border-slate-200 bg-slate-50/70 px-3 text-[12.5px] text-slate-500 transition hover:border-slate-300 hover:bg-white dark:border-slate-700/80 dark:bg-slate-900/60 dark:text-slate-400 dark:hover:border-slate-600"
+        className="flex h-9 w-full max-w-[360px] items-center justify-between rounded-lg border border-slate-200 bg-slate-50/70 px-3 text-[12.5px] text-slate-500 transition hover:border-slate-300 hover:bg-white dark:border-neutral-700/80 dark:bg-neutral-900/60 dark:text-neutral-400 dark:hover:border-neutral-600"
       >
         <span className="flex items-center gap-2 truncate">
           <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />
           <span className="truncate">搜索任务、课程或快捷操作...</span>
         </span>
-        <kbd className="shrink-0 rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10.5px] text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400">
+        <kbd className="shrink-0 rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10.5px] text-slate-500 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-400">
           Ctrl K
         </kbd>
       </button>
@@ -81,7 +81,7 @@ export default function TopBar({
           type="button"
           onClick={onCycleTheme}
           title="切换主题（浅色 / 深色 / 跟随系统）"
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-[12px] font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-800"
+          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-[12px] font-medium text-slate-700 transition hover:bg-slate-50 dark:border-neutral-700 dark:bg-neutral-800/80 dark:text-neutral-200 dark:hover:bg-neutral-800"
         >
           {themeMode === 'light' ? (
             <Sun className="h-3.5 w-3.5" />
@@ -97,9 +97,9 @@ export default function TopBar({
           id="btn-light-refresh"
           type="button"
           onClick={onLightRefresh}
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-[12px] font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-800"
+          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-[12px] font-medium text-slate-700 transition hover:bg-slate-50 dark:border-neutral-700 dark:bg-neutral-800/80 dark:text-neutral-200 dark:hover:bg-neutral-800"
         >
-          <Zap className={`h-3.5 w-3.5 text-slate-500 dark:text-slate-400 ${isRefreshing ? 'animate-pulse text-blue-500' : ''}`} />
+          <Zap className={`h-3.5 w-3.5 text-slate-500 dark:text-neutral-400 ${isRefreshing ? 'animate-pulse text-blue-500' : ''}`} />
           <span>轻量刷新</span>
         </button>
 

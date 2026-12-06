@@ -50,26 +50,26 @@ export function DeadlineReminderModal({ open, alerts, onClose, onAcknowledgeAll,
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[540px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-[#141824]"
+        className="w-full max-w-[540px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-neutral-700 dark:bg-[#1A1A1E]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5 dark:border-slate-800">
+        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5 dark:border-neutral-800">
           <div className="flex items-center gap-2">
             <Bell className="h-4 w-4 text-amber-500" />
-            <h3 className="text-[15px] font-semibold text-slate-900 dark:text-slate-100">
+            <h3 className="text-[15px] font-semibold text-slate-900 dark:text-neutral-100">
               临近截止提醒（{alerts.length} 项）
             </h3>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
+            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-neutral-800"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="slim-scroll max-h-[380px] divide-y divide-slate-100 overflow-y-auto px-5 dark:divide-slate-800">
+        <div className="slim-scroll max-h-[380px] divide-y divide-slate-100 overflow-y-auto px-5 dark:divide-neutral-800">
           {alerts.length === 0 ? (
             <div className="py-10 text-center text-[13px] text-slate-400">当前暂无待确认的临近提醒</div>
           ) : (
@@ -80,11 +80,11 @@ export function DeadlineReminderModal({ open, alerts, onClose, onAcknowledgeAll,
                     <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
                       {alert.threshold?.label}内
                     </span>
-                    <span className="truncate text-[13.5px] font-medium text-slate-800 dark:text-slate-100">
+                    <span className="truncate text-[13.5px] font-medium text-slate-800 dark:text-neutral-100">
                       {alert.item?.title || '未命名任务'}
                     </span>
                   </div>
-                  <div className="mt-1 truncate font-mono text-[11.5px] tabular-nums text-slate-500 dark:text-slate-400">
+                  <div className="mt-1 truncate font-mono text-[11.5px] tabular-nums text-slate-500 dark:text-neutral-400">
                     {alert.item?.course || alert.item?.courseName || '未知课程'} ·{' '}
                     {formatReminderRemaining(alert.deadlineAt - Date.now())}后截止
                   </div>
@@ -94,7 +94,7 @@ export function DeadlineReminderModal({ open, alerts, onClose, onAcknowledgeAll,
                     type="button"
                     onClick={() => onMuteTask(alert.taskKey)}
                     title="不再提醒此任务"
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[11.5px] text-slate-500 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800"
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[11.5px] text-slate-500 hover:bg-slate-100 dark:border-neutral-700 dark:text-neutral-400 dark:hover:bg-neutral-800"
                   >
                     <VolumeX className="h-3 w-3" />
                     <span>静音</span>
@@ -113,7 +113,7 @@ export function DeadlineReminderModal({ open, alerts, onClose, onAcknowledgeAll,
           )}
         </div>
 
-        <div className="flex items-center justify-end gap-2 border-t border-slate-100 px-5 py-3 dark:border-slate-800">
+        <div className="flex items-center justify-end gap-2 border-t border-slate-100 px-5 py-3 dark:border-neutral-800">
           <button
             type="button"
             onClick={onAcknowledgeAll}
@@ -167,16 +167,16 @@ export function FirstRunHints({
       )}
 
       {!courseIgnoreHintSeen && (
-        <div className="fixed right-5 bottom-5 z-30 max-w-[300px] rounded-xl border border-slate-200 bg-white p-3.5 shadow-lg dark:border-slate-700 dark:bg-[#141824]">
-          <div className="text-[12.5px] font-semibold text-slate-800 dark:text-slate-100">按课程忽略可加速同步</div>
-          <p className="mt-1 text-[11.5px] leading-relaxed text-slate-500 dark:text-slate-400">
+        <div className="fixed right-5 bottom-5 z-30 max-w-[300px] rounded-xl border border-slate-200 bg-white p-3.5 shadow-lg dark:border-neutral-700 dark:bg-[#1A1A1E]">
+          <div className="text-[12.5px] font-semibold text-slate-800 dark:text-neutral-100">按课程忽略可加速同步</div>
+          <p className="mt-1 text-[11.5px] leading-relaxed text-slate-500 dark:text-neutral-400">
             忽略已结课或不需要查询的课程后，脚本将跳过对应抓取请求，显著降低限流风险。
           </p>
           <div className="mt-2.5 flex items-center justify-end gap-2">
             <button
               type="button"
               onClick={onDismissCourseIgnoreHint}
-              className="rounded-md px-2.5 py-1 text-[11.5px] text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+              className="rounded-md px-2.5 py-1 text-[11.5px] text-slate-500 hover:bg-slate-100 dark:text-neutral-400 dark:hover:bg-neutral-800"
             >
               知道了
             </button>
