@@ -92,11 +92,12 @@ export const mountDashboardApp = ({ initialView = 'dashboard', route = 'dev_prev
 
   const shadowAppRoot = document.createElement('div');
   shadowAppRoot.id = 'cx-shadow-root';
-  shadowAppRoot.className = 'cx-shadow-root min-h-screen';
+  shadowAppRoot.className = 'cx-shadow-root min-h-screen text-neutral-900 dark:text-neutral-100';
   shadowRoot.appendChild(shadowAppRoot);
 
   const portalRoot = document.createElement('div');
   portalRoot.id = 'cx-portal-root';
+  portalRoot.className = 'text-neutral-900 dark:text-neutral-100';
   shadowAppRoot.appendChild(portalRoot);
 
   const mountPoint = document.createElement('div');

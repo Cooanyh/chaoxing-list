@@ -202,6 +202,9 @@ export function formatRelativeText(sec) {
     return `剩余${h}小时${m}分钟`;
   }
   const d = Math.floor(totalSec / 86400);
+  if (d >= 60) {
+    return `剩余${Math.floor(d / 30)}个月`;
+  }
   const h = Math.floor((totalSec % 86400) / 3600);
   return h > 0 ? `剩余${d}天${h}小时` : `剩余${d}天`;
 }
@@ -218,7 +221,11 @@ export function formatAbsoluteDeadlineFromTimestamp(targetMs, nowMs = Date.now()
   if (dayDiff === 0) return `今天 ${hhmm}`;
   if (dayDiff === 1) return `明天 ${hhmm}`;
   if (dayDiff === 2) return `后天 ${hhmm}`;
-  return `${String(target.getMonth() + 1).padStart(2, '0')}/${String(target.getDate()).padStart(2, '0')} ${hhmm}`;
+  const mmdd = `${String(target.getMonth() + 1).padStart(2, '0')}/${String(target.getDate()).padStart(2, '0')}`;
+  if (target.getFullYear() !== now.getFullYear()) {
+    return `${target.getFullYear()}/${mmdd} ${hhmm}`;
+  }
+  return `${mmdd} ${hhmm}`;
 }
 
 export function getTaskDisplayTimes(item, nowMs = Date.now()) {

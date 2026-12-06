@@ -527,12 +527,19 @@ export function useDashboardStore({ initialView = 'dashboard' } = {}) {
       .filter((a) => getRoutedSection(a) === 'homework')
       .map((a) => ({ ...a, _sectionType: 'homework' }));
     const base = effectiveHomework.map((h) => ({ ...h, _sectionType: 'homework' }));
-    return [...base, ...routedFromAct].filter((item) => {
-      void ignoredVersion;
-      if (isItemIgnored(item, 'homework')) return false;
-      if (isDynamicallyIgnored(item, 'homework', settings)) return false;
-      return true;
-    });
+    return [...base, ...routedFromAct]
+      .filter((item) => {
+        void ignoredVersion;
+        if (isItemIgnored(item, 'homework')) return false;
+        if (isDynamicallyIgnored(item, 'homework', settings)) return false;
+        return true;
+      })
+      .sort((a, b) => {
+        const doneA = a.isActivity ? Boolean(a.finished) : !a.uncommitted;
+        const doneB = b.isActivity ? Boolean(b.finished) : !b.uncommitted;
+        if (doneA !== doneB) return doneA ? 1 : -1;
+        return compareTodoItemsByDeadline(a, b);
+      });
   }, [effectiveActivities, effectiveHomework, ignoredVersion, settings]);
 
   const examList = useMemo(() => {
@@ -540,12 +547,19 @@ export function useDashboardStore({ initialView = 'dashboard' } = {}) {
       .filter((a) => getRoutedSection(a) === 'exam')
       .map((a) => ({ ...a, _sectionType: 'exam' }));
     const base = effectiveExams.map((e) => ({ ...e, _sectionType: 'exam' }));
-    return [...base, ...routedFromAct].filter((item) => {
-      void ignoredVersion;
-      if (isItemIgnored(item, 'exam')) return false;
-      if (isDynamicallyIgnored(item, 'exam', settings)) return false;
-      return true;
-    });
+    return [...base, ...routedFromAct]
+      .filter((item) => {
+        void ignoredVersion;
+        if (isItemIgnored(item, 'exam')) return false;
+        if (isDynamicallyIgnored(item, 'exam', settings)) return false;
+        return true;
+      })
+      .sort((a, b) => {
+        const doneA = Boolean(a.finished || a.expired);
+        const doneB = Boolean(b.finished || b.expired);
+        if (doneA !== doneB) return doneA ? 1 : -1;
+        return compareTodoItemsByDeadline(a, b);
+      });
   }, [effectiveActivities, effectiveExams, ignoredVersion, settings]);
 
   const activitiesList = useMemo(() => {
@@ -558,6 +572,12 @@ export function useDashboardStore({ initialView = 'dashboard' } = {}) {
         if (isItemIgnored(item, 'activities')) return false;
         if (isDynamicallyIgnored(item, 'activities', settings)) return false;
         return true;
+      })
+      .sort((a, b) => {
+        const doneA = Boolean(a.finished || !a.ongoing);
+        const doneB = Boolean(b.finished || !b.ongoing);
+        if (doneA !== doneB) return doneA ? 1 : -1;
+        return compareTodoItemsByDeadline(a, b);
       });
   }, [effectiveActivities, ignoredVersion, settings]);
 

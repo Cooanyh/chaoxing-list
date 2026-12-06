@@ -53,7 +53,7 @@ export default function TopBar({
         type="button"
         id="btn-cmdk-trigger"
         onClick={onOpenCmdk}
-        className="flex h-9 w-full max-w-[360px] items-center justify-between rounded-lg border border-slate-200 bg-slate-50/70 px-3 text-[12.5px] text-slate-500 transition hover:border-slate-300 hover:bg-white dark:border-neutral-700/80 dark:bg-neutral-900/60 dark:text-neutral-400 dark:hover:border-neutral-600"
+        className="flex h-9 w-full max-w-[360px] items-center justify-between rounded-lg border border-slate-200 bg-slate-50/70 px-3 text-[12.5px] text-neutral-600 transition hover:border-slate-300 hover:bg-white dark:border-neutral-700/80 dark:bg-neutral-900/70 dark:text-neutral-300 dark:hover:border-neutral-600 dark:hover:bg-neutral-800"
       >
         <span className="flex items-center gap-2 truncate">
           <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />

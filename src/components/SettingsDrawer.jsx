@@ -181,7 +181,7 @@ export default function SettingsDrawer({
   return (
     <Drawer.Portal container={portalContainer || undefined}>
       <Drawer.Overlay className="fixed inset-0 z-40 bg-slate-950/35" />
-      <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[86vh] max-w-[780px] flex-col rounded-t-2xl border border-slate-200 bg-white shadow-2xl outline-none dark:border-neutral-700 dark:bg-[#1A1A1E]">
+      <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[86vh] max-w-[780px] flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white text-neutral-900 shadow-2xl outline-none dark:border-neutral-700 dark:bg-[#1A1A1E] dark:text-neutral-100">
         <div className="mx-auto mt-3 mb-2 h-1.5 w-10 shrink-0 rounded-full bg-slate-300 dark:bg-neutral-700" />
 
         <div className="flex items-center justify-between border-b border-slate-100 px-6 pb-3 dark:border-neutral-800">
@@ -235,7 +235,10 @@ export default function SettingsDrawer({
         </div>
 
         {/* 内容区 */}
-        <div className="slim-scroll flex-1 overflow-y-auto px-6 py-4">
+        <div
+          data-vaul-no-drag=""
+          className="slim-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-4 text-neutral-900 dark:text-neutral-100"
+        >
           {activeSection === 'general' && (
             <div className="space-y-3">
               <div className="flex items-center justify-between rounded-xl border border-slate-100 p-3.5 dark:border-neutral-800">

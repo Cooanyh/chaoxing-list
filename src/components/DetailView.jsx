@@ -213,7 +213,7 @@ export default function DetailView({
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[12.5px] font-medium text-slate-700 hover:bg-slate-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[12.5px] font-medium text-slate-700 hover:bg-slate-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>返回仪表盘</span>
@@ -315,7 +315,7 @@ export default function DetailView({
           <button
             type="button"
             onClick={() => onRefresh(viewType)}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-700"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loadingState[viewType] ? 'animate-spin text-blue-600' : ''}`} />
           </button>
@@ -441,7 +441,7 @@ export default function DetailView({
                 const selected = selectedKeys.has(key);
                 const total = Number(c.totalTasks) || 0;
                 const done = Number(c.completedTasks) || 0;
-                const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+                const pct = total > 0 ? (done >= total ? 100 : Math.min(99, Math.floor((done / total) * 100))) : 0;
                 const isEmpty = c.progressTaskCountConfirmed && total === 0;
 
                 return (

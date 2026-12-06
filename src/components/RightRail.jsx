@@ -271,7 +271,7 @@ export default function RightRail({
             visibleCourses.map((c) => {
               const total = Number(c.totalTasks) || 0;
               const done = Number(c.completedTasks) || 0;
-              const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+              const pct = total > 0 ? (done >= total ? 100 : Math.min(99, Math.floor((done / total) * 100))) : 0;
               const isEmpty = c.progressTaskCountConfirmed && total === 0;
               const isFiltered = courseFilter === c.courseName;
 
