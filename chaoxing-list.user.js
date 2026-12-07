@@ -1296,74 +1296,205 @@
     }
   };
 
+  const courseNameByComposite = new Map();
+  const courseNameByClazzId = new Map();
+  const courseNameByCourseId = new Map();
+  const COURSE_LIST_SOFT_TTL = 5 * 60 * 1000;
+  let inFlightCourseListPromise = null;
+  let lastCourseListLoadedAt = 0;
+
+  const isValidCourseName = (name) => {
+    const text = String(name || '').trim();
+    return Boolean(text && text !== '未知课程' && text !== '考试课程');
+  };
+
+  const registerCourseNames = (items) => {
+    if (!Array.isArray(items)) return;
+    for (const item of items) {
+      if (!item || typeof item !== 'object') continue;
+      const name = isValidCourseName(item.courseName)
+        ? String(item.courseName).trim()
+        : (isValidCourseName(item.course) ? String(item.course).trim() : '');
+      if (!name) continue;
+      const courseId = item.courseId == null ? '' : String(item.courseId).trim();
+      const clazzId = (item.clazzId ?? item.classId) == null ? '' : String(item.clazzId ?? item.classId).trim();
+      if (courseId && clazzId) {
+        courseNameByComposite.set(`${courseId}::${clazzId}`, name);
+      }
+      if (clazzId) {
+        courseNameByClazzId.set(clazzId, name);
+      }
+      if (courseId) {
+        courseNameByCourseId.set(courseId, name);
+      }
+    }
+  };
+
+  const resolveCourseNameByIds = (courseId, classId) => {
+    const cid = courseId == null ? '' : String(courseId).trim();
+    const clzId = classId == null ? '' : String(classId).trim();
+    if (cid && clzId) {
+      const exact = courseNameByComposite.get(`${cid}::${clzId}`);
+      if (isValidCourseName(exact)) return exact;
+    }
+    if (clzId) {
+      const byClass = courseNameByClazzId.get(clzId);
+      if (isValidCourseName(byClass)) return byClass;
+    }
+    if (cid) {
+      const byCourse = courseNameByCourseId.get(cid);
+      if (isValidCourseName(byCourse)) return byCourse;
+    }
+    return '';
+  };
+
+  const enrichExamWithCourse = (exam) => {
+    if (!exam || typeof exam !== 'object') return exam;
+    const existing = isValidCourseName(exam.course)
+      ? String(exam.course).trim()
+      : (isValidCourseName(exam.courseName) ? String(exam.courseName).trim() : '');
+    if (existing) {
+      if (exam.course === existing && exam.courseName === existing) return exam;
+      return { ...exam, course: existing, courseName: existing };
+    }
+    const resolved = resolveCourseNameByIds(exam.courseId, exam.classId || exam.clazzId);
+    if (!isValidCourseName(resolved)) return exam;
+    return { ...exam, course: resolved, courseName: resolved };
+  };
+
+  const mergeExamItem = (examByKey, orderedList, exam) => {
+    if (!exam || typeof exam !== 'object') return;
+    const key = exam.examId || exam.title;
+    if (!key) {
+      orderedList.push(exam);
+      return;
+    }
+    const existing = examByKey.get(key);
+    if (!existing) {
+      examByKey.set(key, exam);
+      orderedList.push(exam);
+      return;
+    }
+    if (!existing.courseId && exam.courseId) existing.courseId = exam.courseId;
+    if (!existing.classId && exam.classId) existing.classId = exam.classId;
+    if (!existing.clazzId && exam.clazzId) existing.clazzId = exam.clazzId;
+    const nextCourse = isValidCourseName(exam.course)
+      ? String(exam.course).trim()
+      : (isValidCourseName(exam.courseName) ? String(exam.courseName).trim() : '');
+    if (nextCourse && !isValidCourseName(existing.course) && !isValidCourseName(existing.courseName)) {
+      existing.course = nextCourse;
+      existing.courseName = nextCourse;
+    }
+  };
+
+  const getSearchParamInsensitive = (searchParams, candidates) => {
+    if (!searchParams || !Array.isArray(candidates)) return '';
+    for (const name of candidates) {
+      const direct = searchParams.get(name);
+      if (direct != null && String(direct).trim()) return String(direct).trim();
+    }
+    const lowerCandidates = new Set(candidates.map(c => c.toLowerCase()));
+    for (const [k, v] of searchParams.entries()) {
+      if (lowerCandidates.has(k.toLowerCase()) && String(v).trim()) {
+        return String(v).trim();
+      }
+    }
+    return '';
+  };
+
   // 获取所有课程列表
   const fetchCourseList = async () => {
-    let skippedCourseCount = 0;
-    let wasEmpty = false;
-    try {
-      console.log('[课程任务] 正在获取课程列表:', API_COURSE_LIST);
-      const response = await gmFetchWithRetry(API_COURSE_LIST);
-      const data = JSON.parse(response.responseText);
-      if (!data || !Array.isArray(data.channelList)) throw new Error('课程列表响应格式无法识别');
-      console.log('[课程任务] 收到课程栏位:', data.channelList.length);
-      wasEmpty = data.channelList.length === 0;
+    if (inFlightCourseListPromise) return inFlightCourseListPromise;
+    inFlightCourseListPromise = (async () => {
+      let skippedCourseCount = 0;
+      let wasEmpty = false;
+      try {
+        console.log('[课程任务] 正在获取课程列表:', API_COURSE_LIST);
+        const response = await gmFetchWithRetry(API_COURSE_LIST);
+        const data = JSON.parse(response.responseText);
+        if (!data || !Array.isArray(data.channelList)) throw new Error('课程列表响应格式无法识别');
+        console.log('[课程任务] 收到课程栏位:', data.channelList.length);
+        wasEmpty = data.channelList.length === 0;
 
-      const courses = [];
-      for (const channel of data.channelList) {
-        if (!channel || typeof channel !== 'object') {
-          skippedCourseCount += 1;
-          continue;
-        }
-        const content = channel.content;
-        if (!content) continue;
-
-        // 检查是否是课程（有 course 对象）
-        if (content.course) {
-          if (!Array.isArray(content.course.data)) {
+        const courses = [];
+        for (const channel of data.channelList) {
+          if (!channel || typeof channel !== 'object') {
             skippedCourseCount += 1;
             continue;
           }
-          if (content.course.data.length === 0) continue;
-          const courseInfo = content.course.data[0];
+          const content = channel.content;
+          if (!content) continue;
 
-          // 尝试多种方式获取 clazzId
-          let clazzId = '';
-          const clazzData = content.clazz?.data;
-          if (Array.isArray(clazzData) && clazzData[0]?.id != null) {
-            clazzId = String(clazzData[0].id).trim();
-          } else if (content.id != null && String(content.id).trim()) {
-            clazzId = String(content.id).trim();
-          } else if (channel.key != null && String(channel.key).trim()) {
-            clazzId = String(channel.key).trim();
-          }
+          // 检查是否是课程（有 course 对象）
+          if (content.course) {
+            if (!Array.isArray(content.course.data)) {
+              skippedCourseCount += 1;
+              continue;
+            }
+            if (content.course.data.length === 0) continue;
+            const courseInfo = content.course.data[0];
 
-          // 只添加有 clazzId 的课程（API 需要此参数）
-          const courseId = courseInfo?.id == null ? '' : String(courseInfo.id).trim();
-          if (courseInfo && courseId && clazzId && courseId !== 'undefined' && clazzId !== 'undefined') {
-            courses.push({
-              courseId,
-              courseName: courseInfo.name || '未知课程',
-              clazzId: clazzId,
-              cpi: String(content.cpi || ''),
-              teacherName: courseInfo.teacherfactor || ''
-            });
-            console.log(`[课程任务] 解析课程: ${courseInfo.name}, clazzId=${clazzId}`);
-          } else {
-            skippedCourseCount += 1;
-            console.warn(`[课程任务] 跳过字段不完整的课程栏位: ${courseInfo?.name || '未知课程'}`);
+            // 尝试多种方式获取 clazzId
+            let clazzId = '';
+            const clazzData = content.clazz?.data;
+            if (Array.isArray(clazzData) && clazzData[0]?.id != null) {
+              clazzId = String(clazzData[0].id).trim();
+            } else if (content.id != null && String(content.id).trim()) {
+              clazzId = String(content.id).trim();
+            } else if (channel.key != null && String(channel.key).trim()) {
+              clazzId = String(channel.key).trim();
+            }
+
+            // 只添加有 clazzId 的课程（API 需要此参数）
+            const courseId = courseInfo?.id == null ? '' : String(courseInfo.id).trim();
+            if (courseInfo && courseId && clazzId && courseId !== 'undefined' && clazzId !== 'undefined') {
+              courses.push({
+                courseId,
+                courseName: courseInfo.name || '未知课程',
+                clazzId: clazzId,
+                cpi: String(content.cpi || ''),
+                teacherName: courseInfo.teacherfactor || ''
+              });
+              console.log(`[课程任务] 解析课程: ${courseInfo.name}, clazzId=${clazzId}`);
+            } else {
+              skippedCourseCount += 1;
+              console.warn(`[课程任务] 跳过字段不完整的课程栏位: ${courseInfo?.name || '未知课程'}`);
+            }
           }
         }
+        if (data.channelList.length > 0 && courses.length === 0) {
+          throw new Error('课程列表有数据，但没有识别出可读取的课程');
+        }
+        console.log('[课程任务] 最终解析到课程:', courses.length, '个');
+        registerCourseNames(courses);
+        lastCourseListLoadedAt = Date.now();
+        courseListDiagnostics.set(courses, { skippedCourseCount, wasEmpty });
+        return courses;
+      } catch (error) {
+        console.error('[课程任务] 获取课程列表失败:', error?.message || error);
+        throw error;
+      } finally {
+        inFlightCourseListPromise = null;
       }
-      if (data.channelList.length > 0 && courses.length === 0) {
-        throw new Error('课程列表有数据，但没有识别出可读取的课程');
-      }
-      console.log('[课程任务] 最终解析到课程:', courses.length, '个');
-      courseListDiagnostics.set(courses, { skippedCourseCount, wasEmpty });
-      return courses;
-    } catch (error) {
-      console.error('[课程任务] 获取课程列表失败:', error?.message || error);
-      throw error;
-    }
+    })();
+    return inFlightCourseListPromise;
+  };
+
+  const ensureCourseNamesForExams = async (exams) => {
+    if (!Array.isArray(exams) || exams.length === 0) return;
+    const needsLookup = exams.some((e) => {
+      if (!e || typeof e !== 'object') return false;
+      if (isValidCourseName(e.course) || isValidCourseName(e.courseName)) return false;
+      const cid = e.courseId == null ? '' : String(e.courseId).trim();
+      const clzId = (e.classId ?? e.clazzId) == null ? '' : String(e.classId ?? e.clazzId).trim();
+      if (!cid && !clzId) return false;
+      return !isValidCourseName(resolveCourseNameByIds(cid, clzId));
+    });
+    if (!needsLookup) return;
+    if (lastCourseListLoadedAt > 0 && (Date.now() - lastCourseListLoadedAt) < COURSE_LIST_SOFT_TTL) return;
+    try {
+      await fetchCourseList();
+    } catch {}
   };
 
   const getArrayByPaths = (value, paths) => {
@@ -2211,6 +2342,7 @@
       }
       return { type: "作业", title, status, statusKnown, uncommitted, course, leftTime, workId, courseId, clazzId, raw };
     });
+    registerCourseNames(tasks);
     return tasks;
   }
 
@@ -2239,18 +2371,16 @@
       status = ((_d = exam.querySelector("span.ks_state")) == null ? void 0 : _d.textContent) || "";
       const raw = exam.getAttribute("data") || "";
       if (raw) {
-        let fullRaw = raw;
-        if (raw.startsWith('/')) fullRaw = window.location.protocol + "//" + window.location.host + raw;
         try {
-          const rawUrl = new URL(fullRaw);
+          const rawUrl = new URL(raw, window.location.origin);
           const searchParams = rawUrl.searchParams;
-          examId = searchParams.get("taskrefId") || searchParams.get("examId") || "";
-          courseId = searchParams.get("courseId") || "";
-          classId = searchParams.get("classId") || searchParams.get("clazzId") || "";
+          examId = getSearchParamInsensitive(searchParams, ["taskrefId", "examId"]);
+          courseId = getSearchParamInsensitive(searchParams, ["courseId", "moocId"]);
+          classId = getSearchParamInsensitive(searchParams, ["classId", "clazzId"]);
         } catch (e) { }
       }
       const finished = status.includes("已完成") || status.includes("待批阅");
-      return { type: "考试", title, status, timeLeft, expired, finished, examId, courseId, classId, raw };
+      return enrichExamWithCourse({ type: "考试", title, status, timeLeft, expired, finished, examId, courseId, classId, raw });
     });
     return exams;
   }
@@ -2288,15 +2418,23 @@
         try {
           const fullUrl = new URL(raw, window.location.origin);
           const refer = fullUrl.searchParams.get("refer") || "";
-          const referDecoded = decodeURIComponent(refer);
-          const referUrl = new URL(referDecoded, window.location.origin);
-          courseId = referUrl.searchParams.get("courseId") || fullUrl.searchParams.get("moocId") || "";
-          classId = referUrl.searchParams.get("classId") || fullUrl.searchParams.get("clazzid") || "";
-          examId = referUrl.searchParams.get("examId") || "";
+          let referParams = null;
+          if (refer) {
+            try {
+              const referDecoded = decodeURIComponent(refer);
+              referParams = new URL(referDecoded, window.location.origin).searchParams;
+            } catch (e) { }
+          }
+          courseId = getSearchParamInsensitive(referParams, ["courseId", "moocId"])
+            || getSearchParamInsensitive(fullUrl.searchParams, ["courseId", "moocId"]);
+          classId = getSearchParamInsensitive(referParams, ["classId", "clazzId"])
+            || getSearchParamInsensitive(fullUrl.searchParams, ["classId", "clazzId"]);
+          examId = getSearchParamInsensitive(referParams, ["taskrefId", "examId"])
+            || getSearchParamInsensitive(fullUrl.searchParams, ["taskrefId", "examId"]);
         } catch (e) {
-          const moocMatch = onclickAttr.match(/moocId=(\d+)/);
-          const clazzMatch = onclickAttr.match(/clazzid=(\d+)/);
-          const examIdMatch = onclickAttr.match(/examId=(\d+)/);
+          const moocMatch = onclickAttr.match(/(?:courseId|moocId)=(\d+)/i);
+          const clazzMatch = onclickAttr.match(/(?:classId|clazzid)=(\d+)/i);
+          const examIdMatch = onclickAttr.match(/examId=(\d+)/i);
           if (moocMatch) courseId = moocMatch[1];
           if (clazzMatch) classId = clazzMatch[1];
           if (examIdMatch) examId = examIdMatch[1];
@@ -2308,7 +2446,7 @@
       const status = answerStatus || examStatus;
       const timeLeft = expired ? "已结束" : timeRange;
 
-      return {
+      return enrichExamWithCourse({
         type: "考试",
         title,
         status,
@@ -2325,7 +2463,7 @@
         courseId,
         classId,
         raw
-      };
+      });
     }).filter(e => e !== null);
 
     return exams;
@@ -3185,9 +3323,13 @@
   const _sfc_main = /* @__PURE__ */ vue.defineComponent({
     __name: "exams-list",
     setup(__props) {
-      const extractedData = extractExams();
+      const extractedData = vue.ref(extractExams().map(enrichExamWithCourse));
+      ensureCourseNamesForExams(extractedData.value).then(() => {
+        extractedData.value = extractedData.value.map(enrichExamWithCourse);
+      });
       const headers = [
         { key: "title", title: "考试名称" },
+        { key: "course", title: "课程" },
         { key: "timeLeft", title: "剩余时间" },
         { key: "status", title: "状态" },
         { key: "action", title: "", sortable: false }
@@ -3312,7 +3454,7 @@
         }));
 
         let pendingExams = [];
-        const seenExamIds = new Set();
+        const pendingExamByKey = new Map();
 
         try {
           const res1 = await fetch('https://mooc1-api.chaoxing.com/exam-ans/exam/phone/examcode');
@@ -3321,15 +3463,7 @@
           const doc1 = parser1.parseFromString(text1, 'text/html');
           const exams1 = extractExams(doc1);
           exams1.filter(e => !e.finished && !e.expired).forEach(e => {
-            const key = e.examId || e.title;
-            if (!seenExamIds.has(key)) {
-              seenExamIds.add(key);
-              pendingExams.push({
-                ...e,
-                course: "考试课程",
-                info: e.timeLeft
-              });
-            }
+            mergeExamItem(pendingExamByKey, pendingExams, e);
           });
         } catch (e) {
           console.error("Fetch exams from old API failed", e);
@@ -3342,19 +3476,21 @@
           const doc2 = parser2.parseFromString(text2, 'text/html');
           const exams2 = extractExamsFromTable(doc2);
           exams2.filter(e => !e.finished && !e.expired).forEach(e => {
-            const key = e.examId || e.title;
-            if (!seenExamIds.has(key)) {
-              seenExamIds.add(key);
-              pendingExams.push({
-                ...e,
-                course: "考试课程",
-                info: e.timeLeft
-              });
-            }
+            mergeExamItem(pendingExamByKey, pendingExams, e);
           });
         } catch (e) {
           console.error("Fetch exams from new API failed", e);
         }
+
+        await ensureCourseNamesForExams(pendingExams);
+        pendingExams = pendingExams.map(e => {
+          const enriched = enrichExamWithCourse(e);
+          return {
+            ...enriched,
+            course: enriched.course || enriched.courseName || "考试课程",
+            info: enriched.timeLeft
+          };
+        });
 
         // 获取进行中的课程任务（签到、讨论等）
         let ongoingActivities = [];
@@ -4737,6 +4873,8 @@
         }
         if (Array.isArray(cache.progress?.data)) {
           courseProgressItems.value = cache.progress.data;
+          registerCourseNames(courseProgressItems.value);
+          backfillExamCourseNames();
           progressLoaded.value = true;
           progressFromCache.value = true;
           progressLastUpdate.value = new Date(cache.progress.savedAt).toLocaleTimeString();
@@ -4788,6 +4926,8 @@
             courseProgressItems.value = results
               .filter(item => !item.shouldFilter) // 过滤掉标记为需要过滤的课程
               .sort(compareCourseProgress);
+            registerCourseNames(courseProgressItems.value);
+            backfillExamCourseNames();
             progressLastUpdate.value = new Date().toLocaleTimeString();
           } else {
             courseProgressItems.value = [];
@@ -5164,7 +5304,11 @@
       const loadSettingsCourses = async () => {
         if (settingsCoursesLoading.value || settingsCourses.value.length) return;
         settingsCoursesLoading.value = true;
-        try { settingsCourses.value = await fetchCourseList(); }
+        try {
+          settingsCourses.value = await fetchCourseList();
+          registerCourseNames(settingsCourses.value);
+          backfillExamCourseNames();
+        }
         catch (error) { console.error('[设置] 获取课程列表失败', error); }
         finally { settingsCoursesLoading.value = false; }
       };
@@ -6182,7 +6326,7 @@
         }));
 
         let pendingExams = [];
-        const seenExamIds = new Set();
+        const pendingExamByKey = new Map();
 
         // 先发布已读到的作业，避免等待考试接口期间漏掉临近截止提醒。
         todoItems.value = [...pendingTasks, ...todoItems.value.filter(item => item.isActivity || item.type === '考试')]
@@ -6196,11 +6340,7 @@
           const doc1 = parser1.parseFromString(text1, 'text/html');
           const exams1 = extractExams(doc1);
           exams1.filter(e => !e.finished && !e.expired).forEach(e => {
-            const key = e.examId || e.title;
-            if (!seenExamIds.has(key)) {
-              seenExamIds.add(key);
-              pendingExams.push({ ...e, course: "考试课程", info: e.timeLeft });
-            }
+            mergeExamItem(pendingExamByKey, pendingExams, e);
           });
         } catch (e) { console.error("Fetch exams failed", e); }
 
@@ -6211,13 +6351,19 @@
           const doc2 = parser2.parseFromString(text2, 'text/html');
           const exams2 = extractExamsFromTable(doc2);
           exams2.filter(e => !e.finished && !e.expired).forEach(e => {
-            const key = e.examId || e.title;
-            if (!seenExamIds.has(key)) {
-              seenExamIds.add(key);
-              pendingExams.push({ ...e, course: "考试课程", info: e.timeLeft });
-            }
+            mergeExamItem(pendingExamByKey, pendingExams, e);
           });
         } catch (e) { console.error("Fetch exams from table failed", e); }
+
+        await ensureCourseNamesForExams(pendingExams);
+        pendingExams = pendingExams.map(e => {
+          const enriched = enrichExamWithCourse(e);
+          return {
+            ...enriched,
+            course: enriched.course || enriched.courseName || "考试课程",
+            info: enriched.timeLeft
+          };
+        });
 
         const latestHomeworkSource = Array.isArray(refreshedHomeworkTasks)
           ? refreshedHomeworkTasks
@@ -6249,6 +6395,8 @@
           const doc = parser.parseFromString(text, 'text/html');
           freshTasks = extractTasks(doc);
           homeworkItems.value = freshTasks;
+          registerCourseNames(freshTasks);
+          backfillExamCourseNames();
           syncHomeworkToTodo(freshTasks);
         } catch (e) { console.error('[仪表盘] 获取作业失败:', e); }
         loading.value.homework = false;
@@ -6264,12 +6412,13 @@
           const key = e.examId || e.title;
           if (key && seenKeys.has(key)) continue;
           if (key) seenKeys.add(key);
-          const info = e.timeLeft || '';
+          const enriched = enrichExamWithCourse(e);
+          const info = enriched.timeLeft || '';
           pendingExams.push({
-            ...e,
-            course: e.course || '考试课程',
+            ...enriched,
+            course: enriched.course || enriched.courseName || '考试课程',
             info,
-            isUrgent: isTodoItemUrgent({ ...e, info })
+            isUrgent: isTodoItemUrgent({ ...enriched, info })
           });
         }
         todoItems.value = [...todoItems.value.filter(item => item.isActivity || item.type !== '考试'), ...pendingExams]
@@ -6277,11 +6426,35 @@
         scheduleDeadlineReminderEvaluation();
       };
 
+      const backfillExamCourseNames = () => {
+        if (Array.isArray(examItems.value) && examItems.value.length > 0) {
+          let examChanged = false;
+          const nextExams = examItems.value.map(item => {
+            const enriched = enrichExamWithCourse(item);
+            if (enriched !== item) examChanged = true;
+            return enriched;
+          });
+          if (examChanged) examItems.value = nextExams;
+        }
+        if (Array.isArray(todoItems.value) && todoItems.value.length > 0) {
+          let todoChanged = false;
+          const nextTodos = todoItems.value.map(item => {
+            if (!item || item.type !== '考试') return item;
+            if (isValidCourseName(item.course) || isValidCourseName(item.courseName)) return item;
+            const resolved = resolveCourseNameByIds(item.courseId, item.classId || item.clazzId);
+            if (!isValidCourseName(resolved)) return item;
+            todoChanged = true;
+            return { ...item, course: resolved, courseName: resolved };
+          });
+          if (todoChanged) todoItems.value = nextTodos;
+        }
+      };
+
       // 获取考试数据
       const loadExamData = async () => {
         loading.value.exam = true;
         let freshExams = [];
-        const seenExamKeys = new Set();
+        const examByKey = new Map();
         let anySucceeded = false;
         try {
           const res = await fetch('https://mooc1-api.chaoxing.com/exam-ans/exam/phone/examcode');
@@ -6289,10 +6462,7 @@
           const parser = new DOMParser();
           const doc = parser.parseFromString(text, 'text/html');
           for (const e of extractExams(doc)) {
-            const key = e.examId || e.title;
-            if (key && seenExamKeys.has(key)) continue;
-            if (key) seenExamKeys.add(key);
-            freshExams.push(e);
+            mergeExamItem(examByKey, freshExams, e);
           }
           anySucceeded = true;
         } catch (e) { console.error('[仪表盘] 获取考试失败:', e); }
@@ -6302,14 +6472,13 @@
           const parser2 = new DOMParser();
           const doc2 = parser2.parseFromString(text2, 'text/html');
           for (const e of extractExamsFromTable(doc2)) {
-            const key = e.examId || e.title;
-            if (key && seenExamKeys.has(key)) continue;
-            if (key) seenExamKeys.add(key);
-            freshExams.push(e);
+            mergeExamItem(examByKey, freshExams, e);
           }
           anySucceeded = true;
         } catch (e) { console.error('[仪表盘] 获取考试列表补充失败:', e); }
         if (anySucceeded) {
+          await ensureCourseNamesForExams(freshExams);
+          freshExams = freshExams.map(enrichExamWithCourse);
           examItems.value = freshExams;
           syncExamsToTodo(freshExams);
         }
@@ -6327,6 +6496,8 @@
         clearCourseActivityIssues();
         try {
           const allCourses = await fetchCourseList();
+          registerCourseNames(allCourses);
+          backfillExamCourseNames();
           const targetCourses = allCourses.filter(course => !isCourseIgnored(course));
 
           const classroomActivities = [];
